@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111322">
+<title>GPS &amp; NTP dashboard</title>
+<style>
+:root{color-scheme:dark;--bg:#10111d;--panel:#181a2b;--line:#303149;--text:#f5f4ff;--muted:#b0b1cb;--accent:#c3b5ff;--green:#b6f77a;--amber:#ffce8a}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 86% 0%,#211936 0%,var(--bg) 48%);color:var(--text);font:1rem/1.48 system-ui,sans-serif;min-height:100vh}
+main{max-width:1120px;margin:auto;padding:2.5rem clamp(1rem,4vw,3rem) 3rem}header{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding-bottom:1rem;border-bottom:1px solid var(--line)}
+.intro-status{margin-top:.65rem;color:var(--muted);font-size:.89rem}
+.intro{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem 2rem;padding:2.3rem 0 1.4rem}h1,h2,p{margin:0}h1{font-size:clamp(2.6rem,8vw,5.4rem);line-height:1;letter-spacing:-.07em;font-weight:740}h2{font-size:1.15rem;font-weight:680;letter-spacing:-.02em}.intro p{margin-top:.8rem;color:var(--muted)}
+.clocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem 1rem}.clock{padding:.55rem 0 .55rem .7rem;border-left:2px solid var(--accent)}.clock time{display:block;margin-top:.2rem;font-size:clamp(.92rem,1.9vw,1.55rem);line-height:1.25;letter-spacing:-.035em;font-weight:720}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.85rem;margin-bottom:.85rem}.card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:1rem;padding:1.1rem 1.25rem;min-width:0}.card{min-height:7.25rem}
+.label{color:var(--muted);font-size:.89rem}.value{font-size:clamp(1.35rem,3.7vw,2.15rem);font-weight:720;line-height:1.16;margin:.35rem 0;letter-spacing:-.045em}.detail{color:var(--muted);font-size:.88rem;overflow-wrap:anywhere}
+.good{color:var(--green)}.warn{color:var(--amber)}.section{display:grid;grid-template-columns:1fr 1.1fr;gap:.85rem}.panel header{padding-bottom:.6rem}.legend{margin-top:.5rem;display:flex;justify-content:center;gap:1.1rem;color:var(--muted);font-size:.88rem}.key{display:inline-block;width:.56rem;height:.56rem;border-radius:50%;background:var(--accent);margin-right:.3rem}.key.used{background:var(--green)}
+.radar{display:block;width:min(100%,320px);aspect-ratio:1;margin:.6rem auto 0}canvas{display:block;width:100%;height:100%}
+table{border-collapse:collapse;width:100%;margin-top:.35rem;text-align:left;font-variant-numeric:tabular-nums}th,td{padding:.55rem .3rem;border-bottom:1px solid var(--line);font-size:.87rem}th{color:var(--muted);font-weight:540}td:last-child,th:last-child{text-align:right}tr:last-child td{border-bottom:0}.table-wrap{max-height:20rem;overflow:auto}.empty{color:var(--muted);padding-top:1rem}time{font-variant-numeric:tabular-nums}
+@media(max-width:720px){main{padding-top:1.2rem}.section{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.stats .card:last-child{grid-column:1/-1}.card,.panel{padding:.9rem}.intro{padding-top:1.7rem}}
+@media(max-width:350px){.stats{grid-template-columns:1fr}}
+.backups{margin-bottom:.85rem}.backups header{align-items:baseline;flex-wrap:wrap}.backup-list{list-style:none;margin:0;padding:0}.backup-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem 1rem;flex-wrap:wrap;padding:.7rem 0;border-bottom:1px solid var(--line)}.backup-row span{overflow-wrap:anywhere}.backup-actions,.add-server{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}.add-server{margin-top:.85rem}.add-server input{flex:1;min-width:10rem}.backups input,.backups button{font:inherit;font-size:.89rem;border:1px solid var(--line);border-radius:.45rem;padding:.4rem .65rem;color:var(--text);background:var(--bg)}.backups button{cursor:pointer}.backups button:disabled{opacity:.55;cursor:wait}.backups button.primary{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:650}.backup-feedback{margin-top:.55rem}.backups [hidden]{display:none}
+.source-choice{display:flex;justify-content:space-between;align-items:center;gap:.6rem 1rem;flex-wrap:wrap;padding:.65rem 0;border-bottom:1px solid var(--line)}.source-choice .detail{margin-top:.2rem}
+</style>
+</head>
+<body>
+<main>
+  <div class="intro">
+    <div>
+      <h1>GPS &amp; NTP</h1>
+      <p>Satellitmodtagelse og tidsstatus for GT‑U7.</p>
+      <div class="intro-status">
+        <div id="stream" role="status">Forbinder …</div>
+        <div>Senest opdateret <time id="updated">—</time></div>
+      </div>
+    </div>
+    <div class="clocks">
+      <div class="clock">
+        <div class="label">GPS-tid (UTC)</div>
+        <time id="utc">—</time>
+      </div>
+      <div class="clock">
+        <div class="label">Lokal tid i Skive</div>
+        <time id="skive-time">—</time>
+      </div>
+    </div>
+  </div>
+  <section class="stats" aria-label="Status">
+    <div class="card"><div class="label">GPS-modtagelse</div><div class="value" id="fix">—</div><div class="detail" id="gps-detail">Afventer data</div></div>
+    <div class="card"><div class="label">Satellitter i brug</div><div class="value" id="used">—</div><div class="detail" id="visible">Afventer satellitdata</div></div>
+    <div class="card"><div class="label">Aktiv NTP-tidskilde</div><div class="value" id="ntp">—</div><div class="detail" id="ntp-detail">Afventer Chrony</div></div>
+  </section>
+  <section class="panel backups" aria-labelledby="backup-title">
+    <header><h2 id="backup-title">NTP-reserve</h2><span class="label" id="backup-selected">Henter indstillinger …</span></header>
+    <div class="source-choice">
+      <div><h3 id="source-choice-label" class="label" style="margin:0">Foretrukken tidskilde</h3><p class="detail" id="source-preference">—</p></div>
+      <div class="backup-actions" role="group" aria-labelledby="source-choice-label" id="source-buttons" hidden>
+        <button type="button" id="prefer-gps" aria-pressed="false">GPS først</button>
+        <button type="button" id="prefer-reserve" aria-pressed="false">Reserve først</button>
+      </div>
+    </div>
+    <ul class="backup-list" id="backup-list"></ul>
+    <form class="add-server" id="backup-form" hidden>
+      <label class="label" for="backup-server">Værtsnavn eller IP</label>
+      <input id="backup-server" maxlength="253" required placeholder="ntp.eksempel.dk" autocomplete="off">
+      <button class="primary" type="submit">Tilføj server</button>
+    </form>
+    <p id="backup-feedback" class="detail backup-feedback" role="status"></p>
+  </section>
+  <section class="section" aria-label="Satellitdata">
+    <article class="panel">
+      <header><h2>Himmelkort</h2></header>
+      <div class="radar"><canvas id="sky" width="640" height="640" role="img" aria-label="Satellitternes placering. De samme satellitter står i tabellen."></canvas></div>
+      <div class="legend"><span><i class="key used"></i>I brug</span><span><i class="key"></i>Øvrige synlige</span></div>
+    </article>
+    <article class="panel">
+      <header><h2>Satellitter</h2><span class="label">Signalstyrke</span></header>
+      <div class="table-wrap">
+        <p id="empty" class="empty">Afventer satellitdata.</p>
+        <table id="table" hidden><thead><tr><th scope="col">Satellit</th><th scope="col">Signal</th><th scope="col">Status</th></tr></thead><tbody id="satellites"></tbody></table>
+      </div>
+    </article>
+  </section>
+</main>
+<script>
+const element = id => document.getElementById(id);
+const timeZone = "Europe/Copenhagen";
+const localTime = new Intl.DateTimeFormat("da-DK", { timeStyle: "medium", timeZone });
+const dateTimeFormat = zone => new Intl.DateTimeFormat("en-GB", {
+  timeZone: zone, day: "2-digit", month: "2-digit", year: "numeric",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+});
+const utcDateTime = dateTimeFormat("UTC");
+const skiveDateTime = dateTimeFormat(timeZone);
+let serverClock;
+let backupState;
+let backupBusy = false;
+const names = {0:"GPS",1:"SBAS",2:"Galileo",3:"BeiDou",4:"IMES",5:"QZSS",6:"GLONASS",7:"NavIC"};
+function label(sat) {
+  return names[sat.gnssid] && sat.svid
+    ? names[sat.gnssid] + " " + sat.svid : "PRN " + sat.prn;
+}
+function value(id, text, tone = "") {
+  const node = element(id);
+  node.textContent = text;
+  if (node.classList.contains("value")) {
+    node.classList.toggle("good", tone === "good");
+    node.classList.toggle("warn", tone === "warn");
+  }
+}
+function showTime(id, instant, formatter) {
+  const clock = element(id);
+  if (!Number.isFinite(instant.getTime())) {
+    clock.removeAttribute("datetime");
+    value(id, "—");
+    return;
+  }
+  clock.dateTime = instant.toISOString();
+  value(id, formatter.format(instant).replace(",", ""));
+}
+function drawClock() {
+  if (!serverClock) return;
+  const instant = new Date(serverClock.utcMs + performance.now() - serverClock.received);
+  showTime("skive-time", instant, skiveDateTime);
+}
+function renderBackups(state) {
+  backupState = state;
+  value("backup-selected", "Valgt i Chrony · " + state.selected);
+  element("backup-form").hidden = !state.editable;
+  element("source-buttons").hidden = !state.editable;
+  const preferred = state.preferred === "reserve" ? "reserve" : "gps";
+  value("source-preference", preferred === "gps" ? "GPS først · ekstern NTP som reserve" : "Ekstern NTP først · GPS som reserve");
+  for (const mode of ["gps", "reserve"]) {
+    const button = element("prefer-" + mode);
+    button.setAttribute("aria-pressed", String(mode === preferred));
+    button.classList.toggle("primary", mode === preferred);
+  }
+  element("backup-list").replaceChildren(...state.servers.map(server => {
+    const row = document.createElement("li");
+    row.className = "backup-row";
+    const name = document.createElement("span");
+    name.textContent = server;
+    const actions = document.createElement("div");
+    actions.className = "backup-actions";
+    if (server === state.selected) {
+      const status = document.createElement("span");
+      status.className = "good";
+      status.textContent = "Valgt reserve";
+      actions.append(status);
+    } else if (state.editable) {
+      for (const [action, label] of [["select", "Brug som reserve"], ["remove", "Fjern"]]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = label;
+        button.setAttribute("aria-label", label + " " + server);
+        if (action === "select") button.className = "primary";
+        button.addEventListener("click", () => changeBackup(action, server));
+        actions.append(button);
+      }
+    }
+    row.append(name, actions);
+    return row;
+  }));
+}
+async function loadBackups() {
+  try {
+    const response = await fetch("/api/backups", {cache:"no-store", signal:AbortSignal.timeout(4000)});
+    const state = await response.json();
+    if (!response.ok) throw new Error(state.error);
+    if (!backupBusy) renderBackups(state);
+  } catch {
+    if (!backupState) value("backup-selected", "Reservelisten er utilgængelig");
+  }
+}
+async function changeBackup(action, server) {
+  if (backupBusy) return;
+  backupBusy = true;
+  document.querySelectorAll(".backups button").forEach(button => { button.disabled = true; });
+  value("backup-feedback", "Gemmer …");
+  try {
+    const response = await fetch("/api/backups", {
+      method:"POST", headers:{"Content-Type":"application/json", "X-Backup-Edit":"1"},
+      body:JSON.stringify({action, server}), signal:AbortSignal.timeout(15000)
+    });
+    const state = await response.json();
+    if (!response.ok) throw new Error(state.error);
+    renderBackups(state);
+    if (action === "add") element("backup-form").reset();
+    const messages = {select:"Reserven er gemt og indlæst i Chrony.", prefer:"Tidskilden er gemt og indlæst i Chrony."};
+    value("backup-feedback", messages[action] ?? "Listen er gemt.");
+  } catch (error) {
+    value("backup-feedback", error.message || "Ændringen kunne ikke bekræftes.");
+  } finally {
+    backupBusy = false;
+    document.querySelectorAll(".backups button").forEach(button => { button.disabled = false; });
+  }
+}
+function draw(sats) {
+  const ctx = element("sky").getContext("2d");
+  const center = 320, radius = 250;
+  ctx.clearRect(0, 0, 640, 640);
+  ctx.strokeStyle = "#393953";
+  ctx.lineWidth = 2;
+  [1, 2/3, 1/3].forEach(fraction => {
+    ctx.beginPath();
+    ctx.arc(center, center, radius * fraction, 0, 2 * Math.PI);
+    ctx.stroke();
+  });
+  ctx.beginPath();
+  ctx.moveTo(center - radius, center); ctx.lineTo(center + radius, center);
+  ctx.moveTo(center, center - radius); ctx.lineTo(center, center + radius);
+  ctx.stroke();
+  ctx.fillStyle = "#b0b1cb";
+  ctx.font = "24px system-ui";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  [["N",320,43],["Ø",597,320],["S",320,597],["V",43,320]].forEach(([text,x,y]) => ctx.fillText(text,x,y));
+  for (const sat of sats) {
+    if (sat.az === null || sat.el === null || sat.el < 0) continue;
+    const angle = sat.az * Math.PI / 180;
+    const distance = radius * (90 - sat.el) / 90;
+    const x = center + Math.sin(angle) * distance;
+    const y = center - Math.cos(angle) * distance;
+    ctx.fillStyle = sat.used ? "#b6f77a" : "#c3b5ff";
+    ctx.beginPath(); ctx.arc(x,y,17,0,2*Math.PI); ctx.fill();
+    ctx.fillStyle = "#141525"; ctx.font = "bold 17px system-ui";
+    ctx.fillText(String(sat.svid || sat.prn),x,y);
+  }
+}
+function render(data) {
+  const {gps, ntp} = data;
+  const fix = gps.fix;
+  const mode = fix?.mode;
+  const sky = gps.sky;
+  const sats = (sky?.satellites ?? []).slice().sort((a,b) => Number(b.used) - Number(a.used) || (b.signal ?? -1) - (a.signal ?? -1));
+  value("fix", mode >= 2 ? mode + "D-fix" : fix ? "Uden fix" : gps.connected ? "Afventer data" : "Ingen forbindelse", mode >= 2 ? "good" : "warn");
+  value("gps-detail", fix ? "Modtager data fra GPS" : gps.connected ? "Forbundet til gpsd" : "gpsd kan ikke nås");
+  value("used", sky ? String(sky.used) : "—", sky?.used > 0 ? "good" : "");
+  value("visible", sky ? sky.visible + " synlige i alt" : "Afventer satellitdata");
+  value("ntp", ntp.gps_active ? "GPS aktiv" : ntp.synchronized ? "Ekstern NTP" : ntp.available ? "Ingen synk." : "Utilgængelig", ntp.synchronized ? "good" : "warn");
+  value("ntp-detail", ntp.synchronized ? "Stratum " + ntp.stratum + (ntp.gps_active || !ntp.source ? "" : " · " + ntp.source) : "Chrony · UDP 123");
+  showTime("utc", new Date(fix?.utc ?? NaN), utcDateTime);
+  element("table").hidden = !sats.length;
+  element("empty").hidden = Boolean(sats.length);
+  value("empty", sky ? "Ingen satellitter i den aktuelle måling." : "Afventer satellitdata.");
+  const rows = sats.map(sat => {
+    const row = document.createElement("tr");
+    const values = [label(sat), sat.signal === null ? "—" : Math.round(sat.signal) + " dB-Hz", sat.used ? "I brug" : "Synlig"];
+    values.forEach((text,index) => {
+      const cell = row.insertCell();
+      cell.textContent = text;
+      if (sat.used && index === 2) cell.className = "good";
+    });
+    return row;
+  });
+  element("satellites").replaceChildren(...rows);
+  draw(sats);
+  value("updated", localTime.format(new Date(data.updated)));
+}
+async function refresh() {
+  try {
+    const sent = performance.now();
+    const response = await fetch("/api/status", {cache:"no-store", signal:AbortSignal.timeout(4000)});
+    if (!response.ok) throw new Error(response.status);
+    const data = await response.json();
+    const received = performance.now();
+    if (Number.isFinite(data.server_time_ms)) {
+      serverClock = {utcMs:data.server_time_ms + (received - sent) / 2, received};
+      drawClock();
+    }
+    render(data);
+    value("stream", "Live · opdateres hvert 3. sek.");
+  } catch {
+    value("stream", "Forbindelse afbrudt · data kan være forældede");
+  } finally {
+    setTimeout(refresh, 3000);
+  }
+}
+draw([]);
+element("backup-form").addEventListener("submit", event => {
+  event.preventDefault();
+  changeBackup("add", element("backup-server").value);
+});
+for (const mode of ["gps", "reserve"]) {
+  element("prefer-" + mode).addEventListener("click", () => {
+    if (backupState?.preferred !== mode) changeBackup("prefer", mode);
+  });
+}
+loadBackups();
+setInterval(loadBackups, 30000);
+setInterval(drawClock, 250);
+refresh();
+</script>
+</body>
+</html>
