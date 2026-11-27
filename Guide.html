@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Step-by-step guide to a GPS-based NTP server on an Orange Pi Zero 3 running DietPi.">
+<title>GPS &amp; NTP on Orange Pi Zero 3 with DietPi</title>
+<style>
+:root{color-scheme:light;--bg:#eef3f8;--paper:#fff;--ink:#192842;--muted:#40536b;--accent:#164f88;--line:#d8e2ee}
+*{box-sizing:border-box}
+html{scroll-padding-top:1.5rem}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.65 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.layout{display:grid;grid-template-columns:minmax(13rem,17rem) minmax(0,1fr);gap:1.5rem;width:min(100% - 2rem,77rem);margin:2.5rem auto}
+nav{position:sticky;top:1rem;align-self:start;max-height:calc(100vh - 2rem);overflow:auto;background:var(--paper);padding:1.05rem 1.2rem;border:1px solid var(--line);border-radius:.85rem}
+nav strong{font-size:1rem}nav ul{padding:0;margin:.6rem 0 0;list-style:none}nav li{margin:.12rem 0}
+nav a{display:block;padding:.24rem .2rem;font-size:.9rem;text-decoration:none;line-height:1.35}
+nav a:hover{text-decoration:underline}
+article{background:var(--paper);border:1px solid var(--line);border-radius:.85rem;padding:clamp(1.25rem,4.5vw,3.8rem);min-width:0}
+h1,h2{line-height:1.16;letter-spacing:-.03em}h1{font-size:clamp(2.1rem,5vw,3.6rem);max-width:18ch;margin:0 0 1.1rem}
+h2{font-size:clamp(1.4rem,3vw,2rem);margin:2.5rem 0 .8rem;padding-top:.85rem;border-top:1px solid var(--line)}
+p,li,td{overflow-wrap:anywhere}p{margin:.85rem 0}li{margin:.32rem 0}a{color:var(--accent);text-underline-offset:.18em}strong{font-weight:680}
+.table-wrap{overflow:auto;margin:1rem 0;border:1px solid var(--line);border-radius:.5rem}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:.93rem}th,td{padding:.56rem .75rem;vertical-align:top;border-bottom:1px solid var(--line)}
+th{background:#e7eff7;color:#213951}tbody tr:last-child td{border-bottom:0}
+pre{padding:1rem 1.1rem;overflow:auto;background:#182a43;color:#edf3fc;border-radius:.55rem;line-height:1.48;tab-size:2}
+code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.88em}
+:not(pre)>code{padding:.1em .25em;border-radius:.2em;background:#eaf0f7;color:#243a56}
+@media(max-width:850px){.layout{grid-template-columns:1fr;margin:1rem auto;gap:.75rem}nav{position:static;max-height:none}nav ul{columns:2;column-gap:1rem}nav li{break-inside:avoid}}
+@media(max-width:460px){.layout{width:min(100% - 1rem,77rem)}nav ul{columns:1}th,td{padding:.45rem .5rem}pre{padding:.8rem}}
+@media print{body{background:white}.layout{display:block;width:100%;margin:0}nav{display:none}article{border:0;padding:0}pre{white-space:pre-wrap;background:#f0f2f5;color:black}h2{break-after:avoid}}
+</style>
+</head>
+<body>
+<main class="layout">
+<nav aria-label="Contents"><strong>Contents</strong><ul><li><a href="#hardware-and-network">Hardware and network</a></li><li><a href="#1-prepare-dietpi-on-a-microsd-card">1. Prepare DietPi on a microSD card</a></li><li><a href="#2-boot-dietpi-and-find-the-server-address">2. Boot DietPi and find the server address</a></li><li><a href="#3-check-the-usb-receiver">3. Check the USB receiver</a></li><li><a href="#4-install-the-packages-and-copy-the-project">4. Install the packages and copy the project</a></li><li><a href="#5-install-gps-ntp-and-the-dashboard">5. Install GPS, NTP and the dashboard</a></li><li><a href="#6-verify-time-on-dietpi-and-from-a-client">6. Verify time on DietPi and from a client</a></li><li><a href="#7-use-the-dashboard-and-select-a-time-source">7. Use the dashboard and select a time source</a></li><li><a href="#8-measure-the-gps-offset-morning-and-evening">8. Measure the GPS offset morning and evening</a></li><li><a href="#command-reference">Command reference</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#files-for-github">Files for GitHub</a></li></ul></nav>
+<article>
+<h1>GPS &amp; NTP on Orange Pi Zero 3 with DietPi</h1>
+<p>Set up a local NTP server on <strong>DietPi</strong> with a <strong>GT‑U7 GPS receiver</strong> connected over USB. The package includes the installer, dashboard source code and systemd units that start the services after a reboot.</p>
+<p>The dashboard shows GPS fix status, satellites, signal strength, GPS time in UTC and local time in Skive, Denmark. You can manage external NTP backup servers and choose which source Chrony should prefer. DietPi serves NTP to network devices on <strong>UDP 123</strong>. The dashboard uses <strong>TCP 80</strong>.</p>
+<p>The original setup ran DietPi v10.9.3 with Debian 13 on ARM64, gpsd 3.25 and Chrony 4.6.1. The installer targets a fresh or equivalent DietPi installation with these packages. Use your own network addresses and passwords.</p>
+<h2 id="hardware-and-network">Hardware and network</h2>
+<div class="table-wrap"><table><thead><tr><th scope="col">Component</th><th scope="col">Original setup</th></tr></thead><tbody><tr><td>Computer</td><td>Orange Pi Zero 3 with DietPi on a microSD card</td></tr><tr><td>GPS</td><td>GT‑U7 with a USB data connection. Linux identified it as <strong>u-blox 7</strong>, USB ID <code>1546:01a7</code>, on <code>/dev/ttyACM0</code>.</td></tr><tr><td>Power and network</td><td>Suitable power supply and Wi‑Fi or Ethernet</td></tr><tr><td>Purchase links</td><td><a href="https://www.aliexpress.com/item/32832919409.html">AliExpress 32832919409</a> and <a href="https://www.aliexpress.com/item/1005012339582637.html">AliExpress 1005012339582637</a></td></tr></tbody></table></div>
+<p>The purchase links came with the original setup. The product descriptions could not be verified. The USB ID above was read from the working device.</p>
+<div class="table-wrap"><table><thead><tr><th scope="col">Example value</th><th scope="col">What to use</th></tr></thead><tbody><tr><td><code>192.168.1.50</code></td><td>Your DietPi server&#x27;s IPv4 address</td></tr><tr><td><code>192.168.1.20</code></td><td>The IPv4 address of the computer that will manage the dashboard</td></tr><tr><td><code>/dev/ttyACM0</code></td><td>The Linux device for your GPS receiver</td></tr><tr><td><code>2.debian.pool.ntp.org</code></td><td>The external NTP pool selected as the initial backup</td></tr><tr><td><code>Europe/Copenhagen</code></td><td>The time zone for the Skive clock and the measurement timer</td></tr></tbody></table></div>
+<p>Reserve both IP addresses in your router&#x27;s DHCP settings if possible. Editing is limited to the management computer&#x27;s IP address and the dashboard&#x27;s configured HTTP address. Other devices that can reach the dashboard can read it. Use this setup on a trusted network. HTTP on port 80 is unencrypted, and the IP restriction is a network access rule. Keep TCP 80 and UDP 123 behind your router unless you have separately planned for public access.</p>
+<h2 id="1-prepare-dietpi-on-a-microsd-card">1. Prepare DietPi on a microSD card</h2>
+<ol><li>Download <strong>DietPi for Orange Pi Zero 3</strong> and write the image to a microSD card. This erases the card. Open the boot partition on your computer. <a href="https://dietpi.com/docs/hardware/">DietPi hardware and downloads</a></li><li>Open <code>dietpi.txt</code> and adjust the existing settings as shown below. Set <code>AUTO_SETUP_NET_WIFI_ENABLED=0</code> if you only use Ethernet.</li><li>Choose a unique password at first login, or set it in <code>AUTO_SETUP_GLOBAL_PASSWORD</code> before first boot. Keep the filled-in file on your computer. <a href="https://dietpi.com/docs/install/">DietPi installation guide</a></li></ol>
+<pre><code>AUTO_SETUP_KEYBOARD_LAYOUT=dk
+AUTO_SETUP_TIMEZONE=Europe/Copenhagen
+AUTO_SETUP_NET_ETHERNET_ENABLED=1
+AUTO_SETUP_NET_WIFI_ENABLED=1
+AUTO_SETUP_NET_WIFI_COUNTRY_CODE=DK
+AUTO_SETUP_NET_USESTATIC=0
+AUTO_SETUP_DHCP_TO_STATIC=0
+AUTO_SETUP_SSH_SERVER_INDEX=-1
+SOFTWARE_DISABLE_SSH_PASSWORD_LOGINS=0</code></pre>
+<p><code>AUTO_SETUP_KEYBOARD_LAYOUT=dk</code> selects the Danish keyboard layout for the local console. <code>AUTO_SETUP_TIMEZONE</code> sets the system time zone. The two DHCP settings let the router assign the address after first boot as well. <code>AUTO_SETUP_NET_WIFI_COUNTRY_CODE=DK</code> sets the Wi‑Fi country to Denmark. Use your own country&#x27;s code if you are setting this up elsewhere. <code>AUTO_SETUP_SSH_SERVER_INDEX=-1</code> selects Dropbear. <code>SOFTWARE_DISABLE_SSH_PASSWORD_LOGINS=0</code> allows password-based SSH login, including for <code>root</code>. <a href="https://dietpi.com/docs/software/ssh/">DietPi SSH documentation</a></p>
+<p>If you use Wi‑Fi, edit <strong>Entry 0</strong> in <code>dietpi-wifi.txt</code>. This example applies to WPA2 Personal or the WPA2 mode of a mixed WPA2/WPA3 Personal network. The network name is case-sensitive.</p>
+<pre><code>aWIFI_SSID[0]=&#x27;YOUR_WIFI_NAME&#x27;
+aWIFI_KEY[0]=&#x27;YOUR_WIFI_PASSWORD&#x27;
+aWIFI_KEYMGR[0]=&#x27;WPA-PSK&#x27;</code></pre>
+<h2 id="2-boot-dietpi-and-find-the-server-address">2. Boot DietPi and find the server address</h2>
+<p>Connect the GT‑U7 to a USB data port, insert the microSD card and start the Orange Pi. Wait for DietPi&#x27;s first-boot setup to finish. Find the address in your router&#x27;s DHCP lease list. Open an SSH session from your computer using a terminal or SecureCRT. The system commands in this guide run in a root shell.</p>
+<pre><code>ssh root@192.168.1.50
+ip -4 -br addr
+ip -4 route
+timedatectl status</code></pre>
+<p>Run <code>ssh</code> on your computer and the next three commands on DietPi. Confirm the server&#x27;s address and the <code>Europe/Copenhagen</code> time zone. Use your own IP addresses throughout the rest of the guide.</p>
+<h2 id="3-check-the-usb-receiver">3. Check the USB receiver</h2>
+<pre><code>apt-get update
+apt-get install --no-install-recommends usbutils
+lsusb
+ls -l /dev/serial/by-id/
+ls -l /dev/ttyACM* /dev/ttyUSB* 2&gt;/dev/null
+dmesg | grep -Ei &#x27;u-blox|ttyACM|ttyUSB|cdc_acm&#x27; | tail -20</code></pre>
+<p>On the original device, <code>lsusb</code> showed u-blox 7 with ID <code>1546:01a7</code>, and <code>dmesg</code> showed that <code>cdc_acm</code> had created <code>ttyACM0</code>. A different USB interface may appear as <code>/dev/ttyUSB0</code>. Use the device you find as <code>--gps-device</code> in step 5. Give the antenna a clear view of the sky while it acquires its first fix.</p>
+<h2 id="4-install-the-packages-and-copy-the-project">4. Install the packages and copy the project</h2>
+<p>Run these commands on <strong>DietPi</strong>.</p>
+<pre><code>apt-get update
+apt-get install --no-install-recommends chrony gpsd python3 curl
+systemctl is-active systemd-timesyncd.service
+dpkg-query -W chrony gpsd</code></pre>
+<p>Chrony takes over time synchronisation. APT normally removes <code>systemd-timesyncd</code> when installing Chrony, so an <code>inactive</code> or <code>unknown</code> status for the previous service is expected. If it reports <code>active</code>, run <code>systemctl disable --now systemd-timesyncd.service</code>. The installer requires <strong>Chrony 4.6+</strong> and <strong>gpsd 3.25+</strong> for the serial GPS socket. These versions are available on DietPi installations based on Debian 13. <a href="https://packages.debian.org/trixie/chrony">Debian Chrony package</a>, <a href="https://packages.debian.org/trixie/gpsd">Debian gpsd package</a>, <a href="https://chrony-project.org/faq.html">Chrony GPS documentation</a></p>
+<p>Download the project on GitHub using <strong>Code → Download ZIP</strong>, then extract it. Open <a href="README.md">README.md</a> for the Markdown version or <a href="Guide.html">Guide.html</a> for the standalone browser version.</p>
+<p>On <strong>your computer</strong>, open a terminal in the extracted project folder. Run this command with your server&#x27;s address. It transfers the project over SSH and extracts it into <code>/opt/gps-ntp-setup</code> on DietPi.</p>
+<pre><code>tar --exclude=.git -czf - . | ssh root@192.168.1.50 &#x27;mkdir -p /opt/gps-ntp-setup &amp;&amp; tar -xzf - -C /opt/gps-ntp-setup&#x27;</code></pre>
+<h2 id="5-install-gps-ntp-and-the-dashboard">5. Install GPS, NTP and the dashboard</h2>
+<p>Run these commands on <strong>DietPi</strong>.</p>
+<pre><code>cd /opt/gps-ntp-setup
+python3 install.py --help
+python3 install.py \
+  --server-ip 192.168.1.50 \
+  --editor-ip 192.168.1.20 \
+  --gps-device /dev/ttyACM0</code></pre>
+<p>The installer checks that the server owns the specified IP address, the GPS serial device exists and TCP port 80 is either available or held by the existing GPS dashboard. It installs the dashboard and systemd units, copies existing configuration files to <code>/var/backups/gps-ntp/</code>, validates the configuration and starts the services. If installation fails, it attempts to restore the previous files and service states.</p>
+<p>The default command follows the original setup and allows NTP requests from any address that can reach the device. To limit NTP access to a particular network, add an option such as <code>--ntp-allow 192.168.1.0/24</code>. Repeat the option for multiple subnets. The dashboard continues to listen on TCP 80. <a href="https://chrony-project.org/doc/4.6/chrony.conf.html#allow">Chrony NTP access controls</a></p>
+<div class="table-wrap"><table><thead><tr><th scope="col">File or directory</th><th scope="col">What the installer configures</th></tr></thead><tbody><tr><td><code>/etc/default/gpsd</code></td><td>Sets <code>DEVICES=&quot;/dev/ttyACM0&quot;</code> and <code>GPSD_OPTIONS=&quot;-n&quot;</code> so gpsd opens the receiver immediately, even without clients.</td></tr><tr><td><code>/etc/systemd/system/gpsd.service.d/chrony.conf</code></td><td>Starts Chrony before gpsd and restarts gpsd with Chrony so gpsd can reconnect to Chrony&#x27;s socket.</td></tr><tr><td><code>/boot/dietpi.txt</code></td><td>Sets <code>CONFIG_NTP_MODE=0</code> to turn off DietPi&#x27;s own time synchronisation at boot. Chrony manages the system clock.</td></tr><tr><td><code>/etc/chrony/chrony.conf</code></td><td>Moves control of the external NTP backup from the main configuration&#x27;s default Debian pool to the dashboard configuration.</td></tr><tr><td><code>/etc/chrony/conf.d/gps-lan.conf</code></td><td>Configures the GPS socket with reference ID <code>GPS</code> and sets NTP access rules.</td></tr><tr><td><code>/etc/chrony/sources.d/dashboard-backup.sources</code></td><td>Stores the backup list and source preference and declares the external source Chrony loads.</td></tr><tr><td><code>/etc/default/gps-dashboard</code></td><td>Stores the GPS device, management computer&#x27;s IP address and dashboard HTTP address.</td></tr><tr><td><code>/opt/gps-dashboard/</code></td><td>Holds the web server, HTML dashboard and helper that updates Chrony.</td></tr></tbody></table></div>
+<p>With the defaults, the initial contents of <code>gps-lan.conf</code> are as follows.</p>
+<pre><code>refclock SOCK /run/chrony.clk.ttyACM0.sock refid GPS poll 3 precision 1e-1 delay 0.6 prefer
+allow</code></pre>
+<p><code>poll 3</code> sets an eight-second interval for Chrony to process GPS measurements. <code>precision 1e-1</code> and <code>delay 0.6</code> tell Chrony how to account for uncertainty in serial GPS timestamps. They do not specify the measured clock offset. With <code>prefer</code>, Chrony prioritises GPS when the source is usable. Selecting the backup-first option moves that preference to the selected external source. <a href="https://chrony-project.org/doc/4.6/chrony.conf.html#refclock">Chrony reference clock configuration</a></p>
+<h2 id="6-verify-time-on-dietpi-and-from-a-client">6. Verify time on DietPi and from a client</h2>
+<p>Run these commands on DietPi.</p>
+<pre><code>systemctl is-active chrony.service gpsd.service gps-dashboard.service
+chronyc -n sources -v
+chronyc tracking
+chronyc -n sourcestats
+ss -lun &#x27;sport = :123&#x27;
+ss -ltn &#x27;sport = :80&#x27;
+curl -fsS http://127.0.0.1/api/status</code></pre>
+<p>When GPS is active, the source list should show <code>#* GPS</code>. The tracking output should show <code>Reference ID: 47505300 (GPS)</code>, <code>Stratum: 1</code> and <code>Leap status: Normal</code>. Chrony may need time to collect enough measurements to select the preferred source. If the receiver has a GPS fix and Chrony still has not selected it, check the dashboard&#x27;s source preference and see the troubleshooting section.</p>
+<p>On <strong>another device</strong> on the network with Python 3, open a terminal in the extracted project folder and run the client check.</p>
+<pre><code>python3 ntp-probe.py 192.168.1.50</code></pre>
+<p>The script sends an NTPv4 request to UDP 123 and validates the response. With GPS active, expect <code>stratum 1</code> and <code>reference GPS</code>. The script reads the server&#x27;s time without setting the client clock. Repeat the test from each relevant VLAN. The router must provide a route to DietPi, and the firewall must allow UDP 123 and TCP 80 where needed.</p>
+<h2 id="7-use-the-dashboard-and-select-a-time-source">7. Use the dashboard and select a time source</h2>
+<p>The included dashboard uses Danish labels. The translations below identify the controls.</p>
+<ol><li>Open <code>http://192.168.1.50/</code> with your server&#x27;s actual address. GPS time in UTC appears to the left of the local time in Skive. Both use <code>dd/mm/yyyy hh:mm:ss</code>. The Skive clock uses DietPi&#x27;s system time and applies Danish daylight saving rules.</li><li>On the management computer, open <strong>NTP-reserve</strong> (NTP backup) and add a server by hostname or IP address. Click <strong>Brug som reserve</strong> (Use as backup) to save the choice to Chrony. Select another server before removing the current backup.</li><li>Choose <strong>GPS først</strong> (GPS first) to prioritise GPS or <strong>Reserve først</strong> (Backup first) to prioritise the selected external NTP source. Chrony can use the other source if the preferred one is unavailable. <strong>Aktiv NTP-tidskilde</strong> (Active NTP time source) shows the source Chrony is actually using. A new source must be reachable and return valid responses before it can become active.</li></ol>
+<p>The dashboard sends changes through a local Unix socket to a systemd helper. The helper updates the configuration and applies the choice with <code>chronyc reload sources</code>, <code>chronyc selectopts</code> and <code>chronyc reselect</code>. Saved choices survive a reboot. <a href="https://chrony-project.org/doc/4.6/chronyc.html">Chrony administration commands</a></p>
+<h2 id="8-measure-the-gps-offset-morning-and-evening">8. Measure the GPS offset morning and evening</h2>
+<p>The timer records a measurement at <strong>08:00 and 20:00 Denmark time</strong>. It compares active GPS measurements with at least three usable external NTP sources and records the median difference and the spread between those sources in milliseconds. The original setup measured a difference of about <strong>60 ms</strong>. Use your own measurements to assess the offset on your device.</p>
+<pre><code>systemctl start gps-ntp-measurement.service
+systemctl list-timers --all gps-ntp-measurement.timer
+tail -n 5 /var/lib/gps-ntp-measurement/history.jsonl</code></pre>
+<p><code>measured</code> means the service saved a comparison. <code>gps_not_selected</code> means an external source was active. <code>too_few_peers</code> means there were too few external measurements for a meaningful comparison. The timer records results locally for manual review.</p>
+<h2 id="command-reference">Command reference</h2>
+<div class="table-wrap"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>ssh root@192.168.1.50</code></td><td>Opens a remote administrative shell on DietPi.</td></tr><tr><td><code>timedatectl status</code></td><td>Shows the system time zone and time synchronisation status.</td></tr><tr><td><code>systemctl disable --now systemd-timesyncd.service</code></td><td>Stops the previous time service and disables automatic start if the service is still active.</td></tr><tr><td><code>ip -4 -br addr</code> and <code>ip -4 route</code></td><td>Show IPv4 addresses and routes.</td></tr><tr><td><code>lsusb</code> and <code>ls -l</code></td><td>Identify the USB receiver and show the serial device or its symbolic link.</td></tr><tr><td><code>dmesg</code>, <code>grep -Ei</code> and <code>tail -20</code></td><td>Read kernel messages, filter them for the listed GPS and USB terms and show the last 20 matches.</td></tr><tr><td><code>apt-get update</code> and <code>apt-get install</code></td><td>Refresh package lists and install the selected Debian packages. <code>--no-install-recommends</code> skips packages marked as recommendations.</td></tr><tr><td><code>dpkg-query -W chrony gpsd</code></td><td>Shows the installed package versions.</td></tr><tr><td><code>mkdir -p</code> and <code>cd</code></td><td>Create the project directory and change to it.</td></tr><tr><td><code>tar -czf -</code> and <code>tar -xzf -</code></td><td>Write a compressed archive to standard output and extract it from standard input on the other end. The pipe sends the archive through SSH.</td></tr><tr><td><code>python3 install.py --help</code> and <code>python3 install.py</code></td><td>Show installer options or write the configuration, install the project and validate its services.</td></tr><tr><td><code>dpkg --compare-versions</code></td><td>Compares installed package versions with the installer&#x27;s minimum requirements.</td></tr><tr><td><code>chronyd -p -f /etc/chrony/chrony.conf</code></td><td>Prints the parsed configuration for validation without starting a time service.</td></tr><tr><td><code>systemd-analyze verify</code> and <code>systemctl daemon-reload</code></td><td>Check the unit files and tell systemd to reload its unit definitions.</td></tr><tr><td><code>systemctl enable</code>, <code>start</code> and <code>restart</code></td><td>Configure automatic start, start a service now or restart it with the new settings.</td></tr><tr><td><code>systemctl is-active</code> and <code>journalctl -u</code></td><td>Show service status and journal messages for a specific unit.</td></tr><tr><td><code>chronyc sources -v</code> and <code>chronyc tracking</code></td><td>Show available sources and the reference Chrony currently uses. The <code>-n</code> option disables DNS lookups.</td></tr><tr><td><code>chronyc sourcestats</code> and <code>chronyc selectdata</code></td><td>Show source offsets and variability and explain how Chrony evaluates sources.</td></tr><tr><td><code>chronyc reload sources</code>, <code>selectopts</code> and <code>reselect</code></td><td>Reload external sources, update selection options for the GPS source and trigger source selection.</td></tr><tr><td><code>chronyc accheck 192.168.1.20</code></td><td>Checks whether Chrony&#x27;s access rules allow that client address.</td></tr><tr><td><code>ss -lun</code> and <code>ss -ltn</code></td><td>List listening UDP and TCP ports, such as 123 and 80.</td></tr><tr><td><code>curl -fsS</code></td><td>Fetches a web page or JSON response. <code>-f</code> treats HTTP errors as command failures. <code>-sS</code> hides progress and shows errors.</td></tr><tr><td><code>python3 ntp-probe.py 192.168.1.50</code></td><td>Tests the server&#x27;s UDP 123 response without setting the client&#x27;s clock.</td></tr><tr><td><code>systemctl list-timers</code> and <code>tail</code></td><td>Show the next scheduled measurement and the most recent saved results.</td></tr></tbody></table></div>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<ul><li><strong>The system detects the USB device, but GPS data is missing.</strong> Check the device name, USB data cable and antenna placement. Run <code>journalctl -b -u gpsd.service -u chrony.service -n 40 --no-pager</code>. Check that <code>/run/chrony.clk.ttyACM0.sock</code> matches the selected serial device. If you change devices, rerun the installer with the new <code>--gps-device</code>.</li><li><strong>Chrony stays on external NTP.</strong> Run <code>chronyc -n sources -v</code>, <code>chronyc selectdata</code> and <code>journalctl -b -u chrony.service -n 40 --no-pager</code>. Check GPS fix and source preference. A question mark can appear while Chrony is collecting samples or if it considers the source unsuitable.</li><li><strong>The dashboard opens, but the editing controls are missing.</strong> Use the exact address <code>http://SERVER_IP/</code> from the computer specified by <code>--editor-ip</code>. If its address has changed, rerun the installer with the new address. The installer retains the backup list and source preference.</li><li><strong>NTP requests from another VLAN go unanswered.</strong> Check routing and firewall access for UDP 123. On DietPi, run <code>chronyc accheck CLIENT_IP</code> with the actual client address. Run <code>ntp-probe.py</code> from the affected VLAN.</li><li><strong>Port 80 is already in use.</strong> Run <code>ss -ltnp &#x27;sport = :80&#x27;</code> to identify the process. The installer stops if another web service owns the port.</li><li><strong>You need higher precision than serial GPS can provide.</strong> The original setup received serial GPS timestamps. The system exposed <code>/dev/pps0</code>, but it recorded no pulses on this USB connection. Verify that the system receives actual pulses before configuring PPS. <a href="https://chrony-project.org/faq.html">Chrony guidance on PPS and offset</a></li></ul>
+<h2 id="files-for-github">Files for GitHub</h2>
+<p>Upload the contents of the extracted project folder to your repository. GitHub uses <code>README.md</code> as the project landing page. Open <code>Guide.html</code> for the standalone browser version. The dashboard that runs on DietPi is in <code>src/index.html</code>.</p>
+<div class="table-wrap"><table><thead><tr><th scope="col">File or directory</th><th scope="col">Purpose</th></tr></thead><tbody><tr><td><code>README.md</code>, <code>Guide.html</code></td><td>Installation guide in Markdown and HTML</td></tr><tr><td><code>install.py</code></td><td>DietPi installation and validation</td></tr><tr><td><code>ntp-probe.py</code></td><td>NTP client test from another device with Python 3</td></tr><tr><td><code>src/</code></td><td>Dashboard, NTP source management and GPS offset measurement</td></tr><tr><td><code>systemd/</code></td><td>Services, local administration socket and timer</td></tr></tbody></table></div>
+<p>The installation package uses example addresses. Keep your filled-in Wi‑Fi and SSH configurations out of the repository.</p>
+</article>
+</main>
+</body>
+</html>
