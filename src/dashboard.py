@@ -10,12 +10,22 @@ import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from backup import SOCKET, read_state
 
 
 def utc_now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def host_local_time(instant):
+    try:
+        with Path("/etc/localtime").open("rb") as zone_file:
+            zone = ZoneInfo.from_file(zone_file)
+    except (OSError, ValueError):
+        return instant.astimezone()
+    return instant.astimezone(zone)
 
 
 def integer(value):
@@ -128,14 +138,18 @@ class Monitor:
 
     def snapshot(self):
         now = time.monotonic()
+        instant = datetime.now(timezone.utc)
+        local = host_local_time(instant)
         with self.lock:
             tpv = self.tpv[1] if self.tpv and now - self.tpv[0] < 12 else None
             sky = self.sky[1] if self.sky and now - self.sky[0] < 20 else None
             return {
                 "gps": {"connected": self.connected, "fix": tpv, "sky": sky},
                 "ntp": self.ntp or {"available": False},
-                "updated": utc_now(),
-                "server_time_ms": time.time_ns() // 1_000_000,
+                "updated": instant.isoformat(timespec="seconds"),
+                "server_time_ms": int(instant.timestamp() * 1000),
+                "server_utc_offset_seconds": int(local.utcoffset().total_seconds()),
+                "server_timezone": local.tzname(),
             }
 
 
@@ -154,7 +168,7 @@ class Dashboard(BaseHTTPRequestHandler):
             try:
                 state = read_state()
             except (OSError, ValueError):
-                self.send_json({"error": "Reservelisten kunne ikke læses."}, 503)
+                self.send_json({"error": "Could not read the backup list."}, 503)
                 return
             self.send_json({**state, "editable": self.can_edit_backups()})
         elif self.path == "/":
@@ -169,7 +183,7 @@ class Dashboard(BaseHTTPRequestHandler):
         if (not self.can_edit_backups() or self.headers.get("Origin") != self.server.editor_origin
                 or "http://" + self.headers.get("Host", "") != self.server.editor_origin
                 or self.headers.get("X-Backup-Edit") != "1"):
-            self.send_json({"error": "Denne forbindelse har kun læseadgang."}, 403)
+            self.send_json({"error": "This connection is read-only."}, 403)
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -181,7 +195,7 @@ class Dashboard(BaseHTTPRequestHandler):
             if len(encoded) >= 1024:
                 raise ValueError
         except (OSError, ValueError, RecursionError):
-            self.send_json({"error": "Ugyldig anmodning."}, 400)
+            self.send_json({"error": "Invalid request."}, 400)
             return
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as helper:
@@ -191,7 +205,7 @@ class Dashboard(BaseHTTPRequestHandler):
                 with helper.makefile("rb") as result:
                     message = json.loads(result.readline(8192))
         except (OSError, ValueError):
-            self.send_json({"error": "Kunne ikke bekræfte ændringen. Genindlæs listen."}, 503)
+            self.send_json({"error": "Could not confirm the change. Reload the list."}, 503)
             return
         self.send_json({**message, "editable": True}, 400 if "error" in message else 200)
 

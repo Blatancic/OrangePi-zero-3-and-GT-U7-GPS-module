@@ -21,7 +21,7 @@ def read_state():
     with SOURCES.open(encoding="ascii") as config:
         line = config.readline()
     if not line.startswith(PREFIX):
-        raise ValueError("Reservelisten kunne ikke læses.")
+        raise ValueError("Could not read the backup list.")
     state = json.loads(line[len(PREFIX):])
     state.setdefault("preferred", "gps")
     return state
@@ -29,22 +29,22 @@ def read_state():
 
 def server_address(raw):
     if not isinstance(raw, str):
-        raise ValueError("Indtast et værtsnavn eller en IP-adresse.")
+        raise ValueError("Enter a hostname or IP address.")
     name = raw.strip().lower().removesuffix(".")
     try:
         address = ipaddress.ip_address(name)
     except ValueError:
         labels = name.split(".")
         if not 0 < len(name) <= 253 or not all(LABEL.fullmatch(part) for part in labels):
-            raise ValueError("Indtast et gyldigt værtsnavn eller en IP-adresse.") from None
+            raise ValueError("Enter a valid hostname or IP address.") from None
         if all(part.isdigit() for part in labels) or name == "localhost" or name.endswith(".localhost"):
-            raise ValueError("Vælg adressen på en anden NTP-server.") from None
+            raise ValueError("Enter the address of a different NTP server.") from None
         return name
     effective_address = getattr(address, "ipv4_mapped", None) or address
     if (effective_address.is_loopback or effective_address.is_multicast or effective_address.is_unspecified
             or getattr(address, "scope_id", None)
             or str(effective_address) in ("255.255.255.255", os.getenv("DASHBOARD_SERVER_IP"))):
-        raise ValueError("Vælg adressen på en anden NTP-server.")
+        raise ValueError("Enter the address of a different NTP server.")
     return str(address)
 
 
@@ -64,7 +64,7 @@ def render_gps_config(content, preferred):
     matches = [index for index, line in enumerate(lines)
                if line.startswith("refclock ") and " refid GPS " in line]
     if len(matches) != 1:
-        raise ValueError("GPS-kilden i Chrony kunne ikke identificeres.")
+        raise ValueError("Could not identify the GPS source in Chrony.")
     index = matches[0]
     tokens = [token for token in lines[index].split() if token != "prefer"]
     if preferred == "gps":
@@ -100,11 +100,11 @@ def apply_policy(preferred, update_gps):
 
 def change(request):
     if not isinstance(request, dict):
-        raise ValueError("Ugyldig anmodning.")
+        raise ValueError("Invalid request.")
     action = request.get("action")
     name = request.get("server") if action == "prefer" else server_address(request.get("server"))
     if action == "prefer" and name not in ("gps", "reserve"):
-        raise ValueError("Vælg GPS eller den eksterne reserve.")
+        raise ValueError("Choose GPS or the external backup.")
     lock_path = SOURCES.parent / ".dashboard-backup.lock"
     with lock_path.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -114,24 +114,24 @@ def change(request):
         old_selected = state["selected"]
         if action == "add":
             if name in servers:
-                raise ValueError("Serveren er allerede på listen.")
+                raise ValueError("This server is already on the list.")
             if len(servers) >= 20:
-                raise ValueError("Der kan gemmes op til 20 servere.")
+                raise ValueError("The list can hold up to 20 servers.")
             servers.append(name)
         elif action == "remove":
             if name == state["selected"]:
-                raise ValueError("Vælg en anden reserve, før du fjerner denne server.")
+                raise ValueError("Select a different backup before removing this server.")
             if name not in servers:
-                raise ValueError("Serveren findes ikke på listen.")
+                raise ValueError("This server is not on the list.")
             servers.remove(name)
         elif action == "select":
             if name not in servers:
-                raise ValueError("Tilføj serveren på listen først.")
+                raise ValueError("Add the server to the list first.")
             state["selected"] = name
         elif action == "prefer":
             state["preferred"] = name
         else:
-            raise ValueError("Ukendt handling.")
+            raise ValueError("Unknown action.")
         update_gps = state["preferred"] != old_preferred
         update_chrony = update_gps or state["selected"] != old_selected
         if not update_chrony:
@@ -153,7 +153,7 @@ def change(request):
                 apply_policy(old_preferred, update_gps)
             except (OSError, subprocess.SubprocessError):
                 print("Chrony policy reload failed after restoring configuration", file=sys.stderr)
-            return {"error": "Chrony kunne ikke indlæse den valgte tidskilde."}
+            return {"error": "Chrony could not load the selected time source."}
         return state
 
 
@@ -161,12 +161,12 @@ def main():
     try:
         data = sys.stdin.buffer.readline(1025)
         if len(data) > 1024:
-            raise ValueError("Anmodningen er for stor.")
+            raise ValueError("Request is too large.")
         result = change(json.loads(data))
     except ValueError as error:
         result = {"error": str(error)}
     except OSError:
-        result = {"error": "Serveren kunne ikke gemme ændringen."}
+        result = {"error": "The server could not save the change."}
     print(json.dumps(result, ensure_ascii=True), flush=True)
 
 

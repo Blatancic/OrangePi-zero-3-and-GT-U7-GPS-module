@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="da">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -28,70 +28,69 @@ table{border-collapse:collapse;width:100%;margin-top:.35rem;text-align:left;font
   <div class="intro">
     <div>
       <h1>GPS &amp; NTP</h1>
-      <p>Satellitmodtagelse og tidsstatus for GT‑U7.</p>
+      <p>Satellite reception and time status for the GT‑U7.</p>
       <div class="intro-status">
-        <div id="stream" role="status">Forbinder …</div>
-        <div>Senest opdateret <time id="updated">—</time></div>
+        <div id="stream" role="status">Connecting…</div>
+        <div>Last updated <time id="updated">—</time></div>
       </div>
     </div>
     <div class="clocks">
       <div class="clock">
-        <div class="label">GPS-tid (UTC)</div>
+        <div class="label">GPS time (UTC)</div>
         <time id="utc">—</time>
       </div>
       <div class="clock">
-        <div class="label">Lokal tid i Skive</div>
-        <time id="skive-time">—</time>
+        <div class="label">Server local time <span id="server-zone"></span></div>
+        <time id="server-local-time">—</time>
       </div>
     </div>
   </div>
   <section class="stats" aria-label="Status">
-    <div class="card"><div class="label">GPS-modtagelse</div><div class="value" id="fix">—</div><div class="detail" id="gps-detail">Afventer data</div></div>
-    <div class="card"><div class="label">Satellitter i brug</div><div class="value" id="used">—</div><div class="detail" id="visible">Afventer satellitdata</div></div>
-    <div class="card"><div class="label">Aktiv NTP-tidskilde</div><div class="value" id="ntp">—</div><div class="detail" id="ntp-detail">Afventer Chrony</div></div>
+    <div class="card"><div class="label">GPS reception</div><div class="value" id="fix">—</div><div class="detail" id="gps-detail">Waiting for data</div></div>
+    <div class="card"><div class="label">Satellites in use</div><div class="value" id="used">—</div><div class="detail" id="visible">Waiting for satellite data</div></div>
+    <div class="card"><div class="label">Active NTP time source</div><div class="value" id="ntp">—</div><div class="detail" id="ntp-detail">Waiting for Chrony</div></div>
   </section>
   <section class="panel backups" aria-labelledby="backup-title">
-    <header><h2 id="backup-title">NTP-reserve</h2><span class="label" id="backup-selected">Henter indstillinger …</span></header>
+    <header><h2 id="backup-title">NTP backup</h2><span class="label" id="backup-selected">Loading settings…</span></header>
     <div class="source-choice">
-      <div><h3 id="source-choice-label" class="label" style="margin:0">Foretrukken tidskilde</h3><p class="detail" id="source-preference">—</p></div>
+      <div><h3 id="source-choice-label" class="label" style="margin:0">Preferred time source</h3><p class="detail" id="source-preference">—</p></div>
       <div class="backup-actions" role="group" aria-labelledby="source-choice-label" id="source-buttons" hidden>
-        <button type="button" id="prefer-gps" aria-pressed="false">GPS først</button>
-        <button type="button" id="prefer-reserve" aria-pressed="false">Reserve først</button>
+        <button type="button" id="prefer-gps" aria-pressed="false">GPS first</button>
+        <button type="button" id="prefer-reserve" aria-pressed="false">Backup first</button>
       </div>
     </div>
     <ul class="backup-list" id="backup-list"></ul>
     <form class="add-server" id="backup-form" hidden>
-      <label class="label" for="backup-server">Værtsnavn eller IP</label>
-      <input id="backup-server" maxlength="253" required placeholder="ntp.eksempel.dk" autocomplete="off">
-      <button class="primary" type="submit">Tilføj server</button>
+      <label class="label" for="backup-server">Hostname or IP address</label>
+      <input id="backup-server" maxlength="253" required placeholder="ntp.example.org" autocomplete="off">
+      <button class="primary" type="submit">Add server</button>
     </form>
     <p id="backup-feedback" class="detail backup-feedback" role="status"></p>
   </section>
-  <section class="section" aria-label="Satellitdata">
+  <section class="section" aria-label="Satellite data">
     <article class="panel">
-      <header><h2>Himmelkort</h2></header>
-      <div class="radar"><canvas id="sky" width="640" height="640" role="img" aria-label="Satellitternes placering. De samme satellitter står i tabellen."></canvas></div>
-      <div class="legend"><span><i class="key used"></i>I brug</span><span><i class="key"></i>Øvrige synlige</span></div>
+      <header><h2>Sky map</h2></header>
+      <div class="radar"><canvas id="sky" width="640" height="640" role="img" aria-label="Satellite positions. The same satellites are listed in the table."></canvas></div>
+      <div class="legend"><span><i class="key used"></i>In use</span><span><i class="key"></i>Other visible satellites</span></div>
     </article>
     <article class="panel">
-      <header><h2>Satellitter</h2><span class="label">Signalstyrke</span></header>
+      <header><h2>Satellites</h2><span class="label">Signal strength</span></header>
       <div class="table-wrap">
-        <p id="empty" class="empty">Afventer satellitdata.</p>
-        <table id="table" hidden><thead><tr><th scope="col">Satellit</th><th scope="col">Signal</th><th scope="col">Status</th></tr></thead><tbody id="satellites"></tbody></table>
+        <p id="empty" class="empty">Waiting for satellite data.</p>
+        <table id="table" hidden><thead><tr><th scope="col">Satellite</th><th scope="col">Signal</th><th scope="col">Status</th></tr></thead><tbody id="satellites"></tbody></table>
       </div>
     </article>
   </section>
 </main>
 <script>
 const element = id => document.getElementById(id);
-const timeZone = "Europe/Copenhagen";
-const localTime = new Intl.DateTimeFormat("da-DK", { timeStyle: "medium", timeZone });
-const dateTimeFormat = zone => new Intl.DateTimeFormat("en-GB", {
-  timeZone: zone, day: "2-digit", month: "2-digit", year: "numeric",
+const dateTimeFormat = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric",
   hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
 });
-const utcDateTime = dateTimeFormat("UTC");
-const skiveDateTime = dateTimeFormat(timeZone);
+const timeFormat = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "UTC", timeStyle: "medium", hourCycle: "h23"
+});
 let serverClock;
 let backupState;
 let backupBusy = false;
@@ -108,7 +107,7 @@ function value(id, text, tone = "") {
     node.classList.toggle("warn", tone === "warn");
   }
 }
-function showTime(id, instant, formatter) {
+function showTime(id, instant, offsetMs = 0, formatter = dateTimeFormat) {
   const clock = element(id);
   if (!Number.isFinite(instant.getTime())) {
     clock.removeAttribute("datetime");
@@ -116,20 +115,20 @@ function showTime(id, instant, formatter) {
     return;
   }
   clock.dateTime = instant.toISOString();
-  value(id, formatter.format(instant).replace(",", ""));
+  value(id, formatter.format(new Date(instant.getTime() + offsetMs)).replace(",", ""));
 }
 function drawClock() {
   if (!serverClock) return;
   const instant = new Date(serverClock.utcMs + performance.now() - serverClock.received);
-  showTime("skive-time", instant, skiveDateTime);
+  showTime("server-local-time", instant, serverClock.offsetMs);
 }
 function renderBackups(state) {
   backupState = state;
-  value("backup-selected", "Valgt i Chrony · " + state.selected);
+  value("backup-selected", "Selected in Chrony · " + state.selected);
   element("backup-form").hidden = !state.editable;
   element("source-buttons").hidden = !state.editable;
   const preferred = state.preferred === "reserve" ? "reserve" : "gps";
-  value("source-preference", preferred === "gps" ? "GPS først · ekstern NTP som reserve" : "Ekstern NTP først · GPS som reserve");
+  value("source-preference", preferred === "gps" ? "GPS first · external NTP as backup" : "External NTP first · GPS as backup");
   for (const mode of ["gps", "reserve"]) {
     const button = element("prefer-" + mode);
     button.setAttribute("aria-pressed", String(mode === preferred));
@@ -145,10 +144,10 @@ function renderBackups(state) {
     if (server === state.selected) {
       const status = document.createElement("span");
       status.className = "good";
-      status.textContent = "Valgt reserve";
+      status.textContent = "Selected backup";
       actions.append(status);
     } else if (state.editable) {
-      for (const [action, label] of [["select", "Brug som reserve"], ["remove", "Fjern"]]) {
+      for (const [action, label] of [["select", "Use as backup"], ["remove", "Remove"]]) {
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = label;
@@ -169,14 +168,14 @@ async function loadBackups() {
     if (!response.ok) throw new Error(state.error);
     if (!backupBusy) renderBackups(state);
   } catch {
-    if (!backupState) value("backup-selected", "Reservelisten er utilgængelig");
+    if (!backupState) value("backup-selected", "Backup list unavailable");
   }
 }
 async function changeBackup(action, server) {
   if (backupBusy) return;
   backupBusy = true;
   document.querySelectorAll(".backups button").forEach(button => { button.disabled = true; });
-  value("backup-feedback", "Gemmer …");
+  value("backup-feedback", "Saving…");
   try {
     const response = await fetch("/api/backups", {
       method:"POST", headers:{"Content-Type":"application/json", "X-Backup-Edit":"1"},
@@ -186,10 +185,10 @@ async function changeBackup(action, server) {
     if (!response.ok) throw new Error(state.error);
     renderBackups(state);
     if (action === "add") element("backup-form").reset();
-    const messages = {select:"Reserven er gemt og indlæst i Chrony.", prefer:"Tidskilden er gemt og indlæst i Chrony."};
-    value("backup-feedback", messages[action] ?? "Listen er gemt.");
+    const messages = {select:"Backup saved and loaded in Chrony.", prefer:"Time source saved and loaded in Chrony."};
+    value("backup-feedback", messages[action] ?? "List saved.");
   } catch (error) {
-    value("backup-feedback", error.message || "Ændringen kunne ikke bekræftes.");
+    value("backup-feedback", error.message || "Could not confirm the change.");
   } finally {
     backupBusy = false;
     document.querySelectorAll(".backups button").forEach(button => { button.disabled = false; });
@@ -214,7 +213,7 @@ function draw(sats) {
   ctx.font = "24px system-ui";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  [["N",320,43],["Ø",597,320],["S",320,597],["V",43,320]].forEach(([text,x,y]) => ctx.fillText(text,x,y));
+  [["N",320,43],["E",597,320],["S",320,597],["W",43,320]].forEach(([text,x,y]) => ctx.fillText(text,x,y));
   for (const sat of sats) {
     if (sat.az === null || sat.el === null || sat.el < 0) continue;
     const angle = sat.az * Math.PI / 180;
@@ -233,19 +232,19 @@ function render(data) {
   const mode = fix?.mode;
   const sky = gps.sky;
   const sats = (sky?.satellites ?? []).slice().sort((a,b) => Number(b.used) - Number(a.used) || (b.signal ?? -1) - (a.signal ?? -1));
-  value("fix", mode >= 2 ? mode + "D-fix" : fix ? "Uden fix" : gps.connected ? "Afventer data" : "Ingen forbindelse", mode >= 2 ? "good" : "warn");
-  value("gps-detail", fix ? "Modtager data fra GPS" : gps.connected ? "Forbundet til gpsd" : "gpsd kan ikke nås");
+  value("fix", mode >= 2 ? mode + "D fix" : fix ? "No fix" : gps.connected ? "Waiting for data" : "Disconnected", mode >= 2 ? "good" : "warn");
+  value("gps-detail", fix ? "Receiving GPS data" : gps.connected ? "Connected to gpsd" : "gpsd is unreachable");
   value("used", sky ? String(sky.used) : "—", sky?.used > 0 ? "good" : "");
-  value("visible", sky ? sky.visible + " synlige i alt" : "Afventer satellitdata");
-  value("ntp", ntp.gps_active ? "GPS aktiv" : ntp.synchronized ? "Ekstern NTP" : ntp.available ? "Ingen synk." : "Utilgængelig", ntp.synchronized ? "good" : "warn");
+  value("visible", sky ? sky.visible + " visible in total" : "Waiting for satellite data");
+  value("ntp", ntp.gps_active ? "GPS active" : ntp.synchronized ? "External NTP" : ntp.available ? "Not synchronised" : "Unavailable", ntp.synchronized ? "good" : "warn");
   value("ntp-detail", ntp.synchronized ? "Stratum " + ntp.stratum + (ntp.gps_active || !ntp.source ? "" : " · " + ntp.source) : "Chrony · UDP 123");
-  showTime("utc", new Date(fix?.utc ?? NaN), utcDateTime);
+  showTime("utc", new Date(fix?.utc ?? NaN));
   element("table").hidden = !sats.length;
   element("empty").hidden = Boolean(sats.length);
-  value("empty", sky ? "Ingen satellitter i den aktuelle måling." : "Afventer satellitdata.");
+  value("empty", sky ? "No satellites in the latest report." : "Waiting for satellite data.");
   const rows = sats.map(sat => {
     const row = document.createElement("tr");
-    const values = [label(sat), sat.signal === null ? "—" : Math.round(sat.signal) + " dB-Hz", sat.used ? "I brug" : "Synlig"];
+    const values = [label(sat), sat.signal === null ? "—" : Math.round(sat.signal) + " dB-Hz", sat.used ? "In use" : "Visible"];
     values.forEach((text,index) => {
       const cell = row.insertCell();
       cell.textContent = text;
@@ -255,7 +254,9 @@ function render(data) {
   });
   element("satellites").replaceChildren(...rows);
   draw(sats);
-  value("updated", localTime.format(new Date(data.updated)));
+  if (Number.isFinite(data.server_utc_offset_seconds)) {
+    showTime("updated", new Date(data.updated), data.server_utc_offset_seconds * 1000, timeFormat);
+  }
 }
 async function refresh() {
   try {
@@ -264,14 +265,19 @@ async function refresh() {
     if (!response.ok) throw new Error(response.status);
     const data = await response.json();
     const received = performance.now();
-    if (Number.isFinite(data.server_time_ms)) {
-      serverClock = {utcMs:data.server_time_ms + (received - sent) / 2, received};
+    if (Number.isFinite(data.server_time_ms) && Number.isFinite(data.server_utc_offset_seconds)) {
+      serverClock = {
+        utcMs: data.server_time_ms + (received - sent) / 2,
+        received,
+        offsetMs: data.server_utc_offset_seconds * 1000
+      };
+      value("server-zone", data.server_timezone ? "(" + data.server_timezone + ")" : "");
       drawClock();
     }
     render(data);
-    value("stream", "Live · opdateres hvert 3. sek.");
+    value("stream", "Live · updates every 3 seconds");
   } catch {
-    value("stream", "Forbindelse afbrudt · data kan være forældede");
+    value("stream", "Connection lost · data may be stale");
   } finally {
     setTimeout(refresh, 3000);
   }
