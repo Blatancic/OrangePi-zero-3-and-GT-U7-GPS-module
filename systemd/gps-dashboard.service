@@ -1,0 +1,24 @@
+[Unit]
+Description=GPS og NTP dashboard
+Wants=gpsd.service chrony.service
+After=gpsd.service chrony.service
+Wants=gps-ntp-backup.socket
+After=gps-ntp-backup.socket
+
+[Service]
+EnvironmentFile=/etc/default/gps-dashboard
+ExecStart=/usr/bin/python3 /opt/gps-dashboard/dashboard.py --port 80 --gps-device ${GPS_DEVICE} --editor-ip ${EDITOR_IP} --editor-origin ${EDITOR_ORIGIN}
+DynamicUser=yes
+SupplementaryGroups=gps-ntp-admin
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

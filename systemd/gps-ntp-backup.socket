@@ -1,0 +1,12 @@
+[Unit]
+Description=Local GPS dashboard NTP configuration socket
+
+[Socket]
+ListenStream=/run/gps-ntp-backup.sock
+SocketMode=0660
+SocketGroup=gps-ntp-admin
+Accept=yes
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,19 @@
+[Unit]
+Description=Apply one GPS dashboard NTP backup change
+
+[Service]
+Type=exec
+EnvironmentFile=/etc/default/gps-dashboard
+ExecStart=/usr/bin/python3 /opt/gps-dashboard/backup.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/chrony/sources.d /etc/chrony/conf.d /run/chrony
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TimeoutStopSec=5
+RuntimeMaxSec=20

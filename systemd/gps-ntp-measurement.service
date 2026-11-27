@@ -1,0 +1,16 @@
+[Unit]
+Description=Measure GPS offset against external NTP sources
+After=chrony.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/gps-ntp-measurement/measure.py
+DynamicUser=yes
+StateDirectory=gps-ntp-measurement
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+TimeoutStartSec=25
