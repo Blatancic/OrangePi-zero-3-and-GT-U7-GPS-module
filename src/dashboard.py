@@ -1,8 +1,8 @@
 import argparse
 import csv
-import ipaddress
 import json
 import math
+import os
 import socket
 import subprocess
 import threading
@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from admin_password import LEGACY_KEY, VERIFIER_KEY, verify_password
 from backup import SOCKET, read_state
 
 
@@ -155,8 +156,11 @@ class Monitor:
 
 class Dashboard(BaseHTTPRequestHandler):
     def can_edit_backups(self):
-        address = ipaddress.ip_address(self.client_address[0])
-        return (getattr(address, "ipv4_mapped", None) or address) == self.server.editor_ip
+        scheme, _, token = self.headers.get("Authorization", "").partition(" ")
+        if scheme != "Bearer" or not self.server.admin_verifier:
+            return False
+        with self.server.auth_slots:
+            return verify_password(token, self.server.admin_verifier)
 
     def send_json(self, data, status=200):
         self.send_body(json.dumps(data, allow_nan=False).encode(), "application/json", status)
@@ -170,7 +174,9 @@ class Dashboard(BaseHTTPRequestHandler):
             except (OSError, ValueError):
                 self.send_json({"error": "Could not read the backup list."}, 503)
                 return
-            self.send_json({**state, "editable": self.can_edit_backups()})
+            editable = self.can_edit_backups()
+            self.send_json({**state, "editable": editable,
+                            "password_required": bool(self.server.admin_verifier) and not editable})
         elif self.path == "/":
             self.send_body(self.server.page, "text/html; charset=utf-8")
         else:
@@ -235,14 +241,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=80)
     parser.add_argument("--gps-device", default="/dev/ttyACM0")
-    parser.add_argument("--editor-ip", type=ipaddress.ip_address)
+    parser.add_argument("--editor-ip", help=argparse.SUPPRESS)
     parser.add_argument("--editor-origin")
     args = parser.parse_args()
     monitor = Monitor(args.gps_device)
     server = DualStackServer(("::", args.port), Dashboard)
     server.page = Path(__file__).with_name("index.html").read_bytes()
     server.monitor = monitor
-    server.editor_ip = args.editor_ip
+    server.admin_verifier = os.environ.get(VERIFIER_KEY) or os.environ.get(LEGACY_KEY, "")
+    server.auth_slots = threading.BoundedSemaphore(2)
     server.editor_origin = args.editor_origin
     for worker in (monitor.watch_gps, monitor.watch_chrony):
         threading.Thread(target=worker, daemon=True).start()

@@ -1,18 +1,18 @@
 # GPS & NTP on Orange Pi Zero 3 with DietPi
 
-## What changed in v1.1.0
-
-- Translated the dashboard, satellite status, and NTP backup controls and messages into English.
-- **Server local time** and **Last updated** now use the time zone configured on DietPi, including daylight saving changes. **GPS time (UTC)** stays in UTC.
-- Updated the Markdown and HTML setup guides to match the dashboard.
-
-[Full release notes and downloads](https://github.com/Blatancic/OrangePi-zero-3-and-GT-U7-GPS-module/releases/tag/v1.1.0)
-
 Set up a local NTP server on **DietPi** with a **GT‑U7 GPS receiver** connected over USB. The package includes the installer, dashboard source code and systemd units that start the services after a reboot.
 
 The dashboard shows GPS fix status, satellites, signal strength, GPS time in UTC and the server's local time. You can manage external NTP backup servers and choose which source Chrony should prefer. DietPi serves NTP to network devices on **UDP 123**. The dashboard uses **TCP 80**.
 
 The original setup ran DietPi v10.9.3 with Debian 13 on ARM64, gpsd 3.25 and Chrony 4.6.1. The installer targets a fresh or equivalent DietPi installation with these packages. Use your own network addresses and passwords.
+
+## What's new in v1.2.0
+
+- The installer generates a unique dashboard administrator password on first installation and displays it after setup succeeds.
+- Use **Unlock editing** on any device that can reach the dashboard. The dashboard no longer requires a particular client IP address.
+- The administrator can replace the password from the DietPi terminal. Reinstalling the package keeps the existing password.
+
+[Previous release notes and downloads](https://github.com/Blatancic/OrangePi-zero-3-and-GT-U7-GPS-module/releases/tag/v1.1.0)
 
 ## Hardware and network
 
@@ -28,12 +28,11 @@ The purchase links came with the original setup. The product descriptions could 
 | Example value | What to use |
 | --- | --- |
 | `192.168.1.50` | Your DietPi server's IPv4 address |
-| `192.168.1.20` | The IPv4 address of the computer that will manage the dashboard |
 | `/dev/ttyACM0` | The Linux device for your GPS receiver |
 | `2.debian.pool.ntp.org` | The external NTP pool selected as the initial backup |
 | `Europe/Copenhagen` | Example DietPi time zone. The measurement timer uses Denmark time. |
 
-Reserve both IP addresses in your router's DHCP settings if possible. Editing is limited to the management computer's IP address and the dashboard's configured HTTP address. Other devices that can reach the dashboard can read it. Use this setup on a trusted network. HTTP on port 80 is unencrypted, and the IP restriction is a network access rule. Keep TCP 80 and UDP 123 behind your router unless you have separately planned for public access.
+Reserve the server's IP address in your router's DHCP settings if possible. Anyone who can reach the dashboard can read its status. Editing requires the dashboard administrator password and the configured dashboard URL. Use this setup on a trusted network because HTTP on port 80 is unencrypted. Keep TCP 80 and UDP 123 behind your router unless you have separately planned for public access.
 
 ## 1. Prepare DietPi on a microSD card
 
@@ -119,11 +118,12 @@ cd /opt/gps-ntp-setup
 python3 install.py --help
 python3 install.py \
   --server-ip 192.168.1.50 \
-  --editor-ip 192.168.1.20 \
   --gps-device /dev/ttyACM0
 ```
 
 The installer checks that the server owns the specified IP address, the GPS serial device exists and TCP port 80 is either available or held by the existing GPS dashboard. It installs the dashboard and systemd units, copies existing configuration files to `/var/backups/gps-ntp/`, validates the configuration and starts the services. If installation fails, it attempts to restore the previous files and service states.
+
+After a successful first installation, copy the generated **dashboard administrator password** from the terminal to your password manager. The installer uses Python's `secrets.token_urlsafe(18)` to generate a 24-character password from 18 random bytes. The server saves a salted PBKDF2-SHA256 verifier with 600,000 iterations in a root-only file. Subsequent installations retain the password.
 
 The default command follows the original setup and allows NTP requests from any address that can reach the device. To limit NTP access to a particular network, add an option such as `--ntp-allow 192.168.1.0/24`. Repeat the option for multiple subnets. The dashboard continues to listen on TCP 80. [Chrony NTP access controls](https://chrony-project.org/doc/4.6/chrony.conf.html#allow)
 
@@ -135,7 +135,8 @@ The default command follows the original setup and allows NTP requests from any 
 | `/etc/chrony/chrony.conf` | Moves control of the external NTP backup from the main configuration's default Debian pool to the dashboard configuration. |
 | `/etc/chrony/conf.d/gps-lan.conf` | Configures the GPS socket with reference ID `GPS` and sets NTP access rules. |
 | `/etc/chrony/sources.d/dashboard-backup.sources` | Stores the backup list and source preference and declares the external source Chrony loads. |
-| `/etc/default/gps-dashboard` | Stores the GPS device, management computer's IP address and dashboard HTTP address. |
+| `/etc/default/gps-dashboard` | Stores the GPS device and the dashboard HTTP address. |
+| `/etc/default/gps-dashboard-admin` | Stores the password verifier. Only root can read the file. |
 | `/opt/gps-dashboard/` | Holds the web server, HTML dashboard and helper that updates Chrony. |
 
 With the defaults, the initial contents of `gps-lan.conf` are as follows.
@@ -174,10 +175,16 @@ The script sends an NTPv4 request to UDP 123 and validates the response. With GP
 ## 7. Use the dashboard and select a time source
 
 1. Open `http://192.168.1.50/` with your server's actual address. GPS time in UTC appears to the left of **Server local time**. Both use `dd/mm/yyyy hh:mm:ss`. The local clock and **Last updated** follow the time zone configured on DietPi, including daylight saving changes. Run `timedatectl status` on DietPi to check it.
-2. On the management computer, open **NTP backup** and add a server by hostname or IP address. Click **Use as backup** to save the choice to Chrony. Select another server before removing the current backup.
+2. On any device, open **NTP backup**, enter the administrator password and select **Unlock editing**. After unlocking, add a server by hostname or IP address. Click **Use as backup** to save the choice to Chrony. Select another server before removing the current backup.
 3. Choose **GPS first** to prioritise GPS or **Backup first** to prioritise the selected external NTP source. Chrony can use the other source if the preferred one is unavailable. **Active NTP time source** shows the source Chrony is actually using. A new source must be reachable and return valid responses before it can become active.
 
 The dashboard sends changes through a local Unix socket to a systemd helper. The helper updates the configuration and applies the choice with `chronyc reload sources`, `chronyc selectopts` and `chronyc reselect`. Saved choices survive a reboot. [Chrony administration commands](https://chrony-project.org/doc/4.6/chronyc.html)
+
+To change or reset the dashboard password, run the following command in an interactive DietPi terminal. Enter a new password of 16 to 128 printable ASCII characters without spaces, then enter it again to confirm. The command restarts the dashboard. Open the page again and unlock editing with the new password.
+
+```bash
+sudo python3 /opt/gps-dashboard/admin_password.py
+```
 
 ## 8. Measure the GPS offset morning and evening
 
@@ -206,6 +213,7 @@ tail -n 5 /var/lib/gps-ntp-measurement/history.jsonl
 | `mkdir -p` and `cd` | Create the project directory and change to it. |
 | `tar -czf -` and `tar -xzf -` | Write a compressed archive to standard output and extract it from standard input on the other end. The pipe sends the archive through SSH. |
 | `python3 install.py --help` and `python3 install.py` | Show installer options or write the configuration, install the project and validate its services. |
+| `sudo python3 /opt/gps-dashboard/admin_password.py` | Prompts for a new dashboard password and restarts the dashboard to apply it. |
 | `dpkg --compare-versions` | Compares installed package versions with the installer's minimum requirements. |
 | `chronyd -p -f /etc/chrony/chrony.conf` | Prints the parsed configuration for validation without starting a time service. |
 | `systemd-analyze verify` and `systemctl daemon-reload` | Check the unit files and tell systemd to reload its unit definitions. |
@@ -224,7 +232,7 @@ tail -n 5 /var/lib/gps-ntp-measurement/history.jsonl
 
 - **The system detects the USB device, but GPS data is missing.** Check the device name, USB data cable and antenna placement. Run `journalctl -b -u gpsd.service -u chrony.service -n 40 --no-pager`. Check that `/run/chrony.clk.ttyACM0.sock` matches the selected serial device. If you change devices, rerun the installer with the new `--gps-device`.
 - **Chrony stays on external NTP.** Run `chronyc -n sources -v`, `chronyc selectdata` and `journalctl -b -u chrony.service -n 40 --no-pager`. Check GPS fix and source preference. A question mark can appear while Chrony is collecting samples or if it considers the source unsuitable.
-- **The dashboard opens, but the editing controls are missing.** Use the exact address `http://SERVER_IP/` from the computer specified by `--editor-ip`. If its address has changed, rerun the installer with the new address. The installer retains the backup list and source preference.
+- **The dashboard opens, but the editing controls are missing.** Use the exact address `http://SERVER_IP/` and select **Unlock editing** under **NTP backup**. If you forgot the dashboard password, reset it from a DietPi terminal.
 - **NTP requests from another VLAN go unanswered.** Check routing and firewall access for UDP 123. On DietPi, run `chronyc accheck CLIENT_IP` with the actual client address. Run `ntp-probe.py` from the affected VLAN.
 - **Port 80 is already in use.** Run `ss -ltnp 'sport = :80'` to identify the process. The installer stops if another web service owns the port.
 - **You need higher precision than serial GPS can provide.** The original setup received serial GPS timestamps. The system exposed `/dev/pps0`, but it recorded no pulses on this USB connection. Verify that the system receives actual pulses before configuring PPS. [Chrony guidance on PPS and offset](https://chrony-project.org/faq.html)
