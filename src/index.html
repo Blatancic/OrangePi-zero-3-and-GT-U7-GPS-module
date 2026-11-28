@@ -21,6 +21,7 @@ table{border-collapse:collapse;width:100%;margin-top:.35rem;text-align:left;font
 @media(max-width:350px){.stats{grid-template-columns:1fr}}
 .backups{margin-bottom:.85rem}.backups header{align-items:baseline;flex-wrap:wrap}.backup-list{list-style:none;margin:0;padding:0}.backup-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem 1rem;flex-wrap:wrap;padding:.7rem 0;border-bottom:1px solid var(--line)}.backup-row span{overflow-wrap:anywhere}.backup-actions,.add-server{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}.add-server{margin-top:.85rem}.add-server input{flex:1;min-width:10rem}.backups input,.backups button{font:inherit;font-size:.89rem;border:1px solid var(--line);border-radius:.45rem;padding:.4rem .65rem;color:var(--text);background:var(--bg)}.backups button{cursor:pointer}.backups button:disabled{opacity:.55;cursor:wait}.backups button.primary{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:650}.backup-feedback{margin-top:.55rem}.backups [hidden]{display:none}
 .source-choice{display:flex;justify-content:space-between;align-items:center;gap:.6rem 1rem;flex-wrap:wrap;padding:.65rem 0;border-bottom:1px solid var(--line)}.source-choice .detail{margin-top:.2rem}
+.timing{margin-bottom:.85rem}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.8rem 1rem;margin:.85rem 0}.metrics dt{color:var(--muted);font-size:.86rem}.metrics dd{margin:.18rem 0 0;font-variant-numeric:tabular-nums;font-weight:650}.satellite-table{min-width:26rem}.satellite-table td,.satellite-table th{white-space:nowrap}.geometry{margin-top:.6rem}
 </style>
 </head>
 <body>
@@ -50,6 +51,20 @@ table{border-collapse:collapse;width:100%;margin-top:.35rem;text-align:left;font
     <div class="card"><div class="label">Satellites in use</div><div class="value" id="used">—</div><div class="detail" id="visible">Waiting for satellite data</div></div>
     <div class="card"><div class="label">Active NTP time source</div><div class="value" id="ntp">—</div><div class="detail" id="ntp-detail">Waiting for Chrony</div></div>
   </section>
+  <section class="panel timing" aria-labelledby="timing-title">
+    <header><h2 id="timing-title">Clock measurements</h2><span class="label" id="tracking-state">Waiting for Chrony</span></header>
+    <dl class="metrics">
+      <div><dt>System clock vs NTP</dt><dd id="system-offset">—</dd></div>
+      <div><dt>Last Chrony offset</dt><dd id="last-offset">—</dd></div>
+      <div><dt>Typical offset (RMS)</dt><dd id="rms-offset">—</dd></div>
+      <div><dt>Source uncertainty (root distance)</dt><dd id="root-distance">—</dd></div>
+      <div><dt>Clock drift correction</dt><dd id="frequency">—</dd></div>
+      <div><dt>Last reference update (UTC)</dt><dd><time id="reference-time">—</time></dd></div>
+      <div><dt>Server time − GPS at receipt</dt><dd id="gps-delta">—</dd></div>
+      <div><dt>GPS timestamp error (reported)</dt><dd id="gps-error">—</dd></div>
+    </dl>
+    <p class="detail">The system offset shows how far DietPi is ahead of or behind Chrony’s NTP clock. The GPS receipt comparison includes serial and processing delay.</p>
+  </section>
   <section class="panel backups" aria-labelledby="backup-title">
     <header><h2 id="backup-title">NTP backup</h2><span class="label" id="backup-selected">Loading settings…</span></header>
     <div class="source-choice">
@@ -77,12 +92,13 @@ table{border-collapse:collapse;width:100%;margin-top:.35rem;text-align:left;font
       <header><h2>Sky map</h2></header>
       <div class="radar"><canvas id="sky" width="640" height="640" role="img" aria-label="Satellite positions. The same satellites are listed in the table."></canvas></div>
       <div class="legend"><span><i class="key used"></i>In use</span><span><i class="key"></i>Other visible satellites</span></div>
+      <p class="detail geometry" id="geometry">Satellite geometry unavailable</p>
     </article>
     <article class="panel">
-      <header><h2>Satellites</h2><span class="label">Signal strength</span></header>
+      <header><h2>Satellites</h2></header>
       <div class="table-wrap">
         <p id="empty" class="empty">Waiting for satellite data.</p>
-        <table id="table" hidden><thead><tr><th scope="col">Satellite</th><th scope="col">Signal</th><th scope="col">Status</th></tr></thead><tbody id="satellites"></tbody></table>
+        <table id="table" class="satellite-table" hidden><thead><tr><th scope="col">Satellite</th><th scope="col">PRN</th><th scope="col">Signal</th><th scope="col">Azimuth</th><th scope="col">Elevation</th><th scope="col">Health</th><th scope="col">Status</th></tr></thead><tbody id="satellites"></tbody></table>
       </div>
     </article>
   </section>
@@ -244,6 +260,32 @@ function draw(sats) {
     ctx.fillText(String(sat.svid || sat.prn),x,y);
   }
 }
+function metric(amount, unit, digits = 3, signed = false) {
+  if (!Number.isFinite(amount)) return "—";
+  const magnitude = Math.abs(amount);
+  if (magnitude > 0 && magnitude < 10 ** -digits) {
+    return (signed && amount < 0 ? "−" : signed ? "+" : "") + "<" + (10 ** -digits) + " " + unit;
+  }
+  return (signed && amount > 0 ? "+" : "") + amount.toFixed(digits) + " " + unit;
+}
+function renderTiming(ntp, fix) {
+  const details = ntp.tracking;
+  const interval = Number.isFinite(details?.update_interval_s)
+    ? " · " + metric(details.update_interval_s, "s", 1) + " between updates" : "";
+  value("tracking-state", ntp.synchronized ? "Chrony synchronised" + interval : ntp.available ? "Chrony not synchronised" : "Chrony unavailable");
+  const offset = details?.system_offset_ms;
+  const direction = offset > 0 ? " ahead" : offset < 0 ? " behind" : "";
+  value("system-offset", Number.isFinite(offset) ? metric(Math.abs(offset), "ms") + direction : "—");
+  value("last-offset", metric(details?.last_offset_ms, "ms", 3, true));
+  value("rms-offset", metric(details?.rms_offset_ms, "ms"));
+  value("root-distance", metric(details?.root_distance_ms, "ms"));
+  value("frequency", Number.isFinite(details?.frequency_ppm)
+    ? metric(Math.abs(details.frequency_ppm), "ppm") + (details.frequency_ppm > 0 ? " fast" : details.frequency_ppm < 0 ? " slow" : "")
+      + (Number.isFinite(details.skew_ppm) ? " ± " + metric(details.skew_ppm, "ppm") : "") : "—");
+  showTime("reference-time", new Date(Number.isFinite(details?.reference_time) ? details.reference_time * 1000 : NaN));
+  value("gps-delta", metric(fix?.report_delta_ms, "ms", 1, true));
+  value("gps-error", metric(Number.isFinite(fix?.time_error_s) ? fix.time_error_s * 1000 : null, "ms"));
+}
 function render(data) {
   const {gps, ntp} = data;
   const fix = gps.fix;
@@ -257,16 +299,21 @@ function render(data) {
   value("ntp", ntp.gps_active ? "GPS active" : ntp.synchronized ? "External NTP" : ntp.available ? "Not synchronised" : "Unavailable", ntp.synchronized ? "good" : "warn");
   value("ntp-detail", ntp.synchronized ? "Stratum " + ntp.stratum + (ntp.gps_active || !ntp.source ? "" : " · " + ntp.source) : "Chrony · UDP 123");
   showTime("utc", new Date(fix?.utc ?? NaN));
+  renderTiming(ntp, fix);
+  const geometry = ["hdop", "pdop", "tdop"].filter(key => Number.isFinite(sky?.dop?.[key]))
+    .map(key => key.toUpperCase() + " " + sky.dop[key].toFixed(2));
+  value("geometry", geometry.length ? geometry.join(" · ") : "Satellite geometry unavailable");
   element("table").hidden = !sats.length;
   element("empty").hidden = Boolean(sats.length);
   value("empty", sky ? "No satellites in the latest report." : "Waiting for satellite data.");
   const rows = sats.map(sat => {
     const row = document.createElement("tr");
-    const values = [label(sat), sat.signal === null ? "—" : Math.round(sat.signal) + " dB-Hz", sat.used ? "In use" : "Visible"];
+    const values = [label(sat), sat.prn, metric(sat.signal, "dB-Hz", 0), metric(sat.az, "°", 0),
+      metric(sat.el, "°", 0), sat.health ?? "—", sat.used ? "In use" : "Visible"];
     values.forEach((text,index) => {
       const cell = row.insertCell();
       cell.textContent = text;
-      if (sat.used && index === 2) cell.className = "good";
+      if (sat.used && index === values.length - 1) cell.className = "good";
     });
     return row;
   });
