@@ -60,6 +60,11 @@ table{border-collapse:collapse;width:100%;margin-top:.35rem;text-align:left;font
       </div>
     </div>
     <ul class="backup-list" id="backup-list"></ul>
+    <form class="add-server" id="admin-form" hidden>
+      <label class="label" for="admin-password">Administrator password</label>
+      <input id="admin-password" type="password" maxlength="128" required autocomplete="current-password">
+      <button class="primary" type="submit">Unlock editing</button>
+    </form>
     <form class="add-server" id="backup-form" hidden>
       <label class="label" for="backup-server">Hostname or IP address</label>
       <input id="backup-server" maxlength="253" required placeholder="ntp.example.org" autocomplete="off">
@@ -93,6 +98,7 @@ const timeFormat = new Intl.DateTimeFormat("en-GB", {
 });
 let serverClock;
 let backupState;
+let adminPassword = "";
 let backupBusy = false;
 const names = {0:"GPS",1:"SBAS",2:"Galileo",3:"BeiDou",4:"IMES",5:"QZSS",6:"GLONASS",7:"NavIC"};
 function label(sat) {
@@ -126,6 +132,7 @@ function renderBackups(state) {
   backupState = state;
   value("backup-selected", "Selected in Chrony · " + state.selected);
   element("backup-form").hidden = !state.editable;
+  element("admin-form").hidden = !state.password_required;
   element("source-buttons").hidden = !state.editable;
   const preferred = state.preferred === "reserve" ? "reserve" : "gps";
   value("source-preference", preferred === "gps" ? "GPS first · external NTP as backup" : "External NTP first · GPS as backup");
@@ -161,12 +168,17 @@ function renderBackups(state) {
     return row;
   }));
 }
+function adminHeaders() {
+  return adminPassword ? {Authorization: "Bearer " + adminPassword} : {};
+}
 async function loadBackups() {
   try {
-    const response = await fetch("/api/backups", {cache:"no-store", signal:AbortSignal.timeout(4000)});
+    const response = await fetch("/api/backups", {headers:adminHeaders(), cache:"no-store", signal:AbortSignal.timeout(4000)});
     const state = await response.json();
     if (!response.ok) throw new Error(state.error);
+    if (state.password_required) adminPassword = "";
     if (!backupBusy) renderBackups(state);
+    return state;
   } catch {
     if (!backupState) value("backup-selected", "Backup list unavailable");
   }
@@ -178,11 +190,17 @@ async function changeBackup(action, server) {
   value("backup-feedback", "Saving…");
   try {
     const response = await fetch("/api/backups", {
-      method:"POST", headers:{"Content-Type":"application/json", "X-Backup-Edit":"1"},
+      method:"POST", headers:{...adminHeaders(), "Content-Type":"application/json", "X-Backup-Edit":"1"},
       body:JSON.stringify({action, server}), signal:AbortSignal.timeout(15000)
     });
     const state = await response.json();
-    if (!response.ok) throw new Error(state.error);
+    if (!response.ok) {
+      if (response.status === 403) {
+        adminPassword = "";
+        renderBackups({...backupState, editable:false, password_required:true});
+      }
+      throw new Error(state.error);
+    }
     renderBackups(state);
     if (action === "add") element("backup-form").reset();
     const messages = {select:"Backup saved and loaded in Chrony.", prefer:"Time source saved and loaded in Chrony."};
@@ -283,6 +301,19 @@ async function refresh() {
   }
 }
 draw([]);
+element("admin-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector("button");
+  button.disabled = true;
+  adminPassword = element("admin-password").value.trim();
+  const state = await loadBackups();
+  form.reset();
+  if (!state?.editable) adminPassword = "";
+  value("backup-feedback", state?.editable ? "Editing unlocked for this tab."
+    : state ? "The administrator password is incorrect." : "Could not reach the dashboard.");
+  button.disabled = false;
+});
 element("backup-form").addEventListener("submit", event => {
   event.preventDefault();
   changeBackup("add", element("backup-server").value);
