@@ -2,7 +2,7 @@
 
 Set up a local NTP server on **DietPi** with a **GT‑U7 GPS receiver** connected over USB. The package includes the installer, dashboard source code and systemd units that start the services after a reboot.
 
-The dashboard shows GPS fix status, satellites, signal strength, GPS time in UTC and local time in Skive, Denmark. You can manage external NTP backup servers and choose which source Chrony should prefer. DietPi serves NTP to network devices on **UDP 123**. The dashboard uses **TCP 80**.
+The dashboard shows GPS fix status, satellites, signal strength, GPS time in UTC and the server's local time. You can manage external NTP backup servers and choose which source Chrony should prefer. DietPi serves NTP to network devices on **UDP 123**. The dashboard uses **TCP 80**.
 
 The original setup ran DietPi v10.9.3 with Debian 13 on ARM64, gpsd 3.25 and Chrony 4.6.1. The installer targets a fresh or equivalent DietPi installation with these packages. Use your own network addresses and passwords.
 
@@ -23,7 +23,7 @@ The purchase links came with the original setup. The product descriptions could 
 | `192.168.1.20` | The IPv4 address of the computer that will manage the dashboard |
 | `/dev/ttyACM0` | The Linux device for your GPS receiver |
 | `2.debian.pool.ntp.org` | The external NTP pool selected as the initial backup |
-| `Europe/Copenhagen` | The time zone for the Skive clock and the measurement timer |
+| `Europe/Copenhagen` | Example DietPi time zone. The measurement timer uses Denmark time. |
 
 Reserve both IP addresses in your router's DHCP settings if possible. Editing is limited to the management computer's IP address and the dashboard's configured HTTP address. Other devices that can reach the dashboard can read it. Use this setup on a trusted network. HTTP on port 80 is unencrypted, and the IP restriction is a network access rule. Keep TCP 80 and UDP 123 behind your router unless you have separately planned for public access.
 
@@ -165,11 +165,9 @@ The script sends an NTPv4 request to UDP 123 and validates the response. With GP
 
 ## 7. Use the dashboard and select a time source
 
-The included dashboard uses Danish labels. The translations below identify the controls.
-
-1. Open `http://192.168.1.50/` with your server's actual address. GPS time in UTC appears to the left of the local time in Skive. Both use `dd/mm/yyyy hh:mm:ss`. The Skive clock uses DietPi's system time and applies Danish daylight saving rules.
-2. On the management computer, open **NTP-reserve** (NTP backup) and add a server by hostname or IP address. Click **Brug som reserve** (Use as backup) to save the choice to Chrony. Select another server before removing the current backup.
-3. Choose **GPS først** (GPS first) to prioritise GPS or **Reserve først** (Backup first) to prioritise the selected external NTP source. Chrony can use the other source if the preferred one is unavailable. **Aktiv NTP-tidskilde** (Active NTP time source) shows the source Chrony is actually using. A new source must be reachable and return valid responses before it can become active.
+1. Open `http://192.168.1.50/` with your server's actual address. GPS time in UTC appears to the left of **Server local time**. Both use `dd/mm/yyyy hh:mm:ss`. The local clock and **Last updated** follow the time zone configured on DietPi, including daylight saving changes. Run `timedatectl status` on DietPi to check it.
+2. On the management computer, open **NTP backup** and add a server by hostname or IP address. Click **Use as backup** to save the choice to Chrony. Select another server before removing the current backup.
+3. Choose **GPS first** to prioritise GPS or **Backup first** to prioritise the selected external NTP source. Chrony can use the other source if the preferred one is unavailable. **Active NTP time source** shows the source Chrony is actually using. A new source must be reachable and return valid responses before it can become active.
 
 The dashboard sends changes through a local Unix socket to a systemd helper. The helper updates the configuration and applies the choice with `chronyc reload sources`, `chronyc selectopts` and `chronyc reselect`. Saved choices survive a reboot. [Chrony administration commands](https://chrony-project.org/doc/4.6/chronyc.html)
 
