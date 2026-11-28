@@ -1,5 +1,13 @@
 # GPS & NTP on Orange Pi Zero 3 with DietPi
 
+## What changed in v1.1.0
+
+- Translated the dashboard, satellite status, and NTP backup controls and messages into English.
+- **Server local time** and **Last updated** now use the time zone configured on DietPi, including daylight saving changes. **GPS time (UTC)** stays in UTC.
+- Updated the Markdown and HTML setup guides to match the dashboard.
+
+[Full release notes and downloads](https://github.com/Blatancic/OrangePi-zero-3-and-GT-U7-GPS-module/releases/tag/v1.1.0)
+
 Set up a local NTP server on **DietPi** with a **GT‑U7 GPS receiver** connected over USB. The package includes the installer, dashboard source code and systemd units that start the services after a reboot.
 
 The dashboard shows GPS fix status, satellites, signal strength, GPS time in UTC and the server's local time. You can manage external NTP backup servers and choose which source Chrony should prefer. DietPi serves NTP to network devices on **UDP 123**. The dashboard uses **TCP 80**.
