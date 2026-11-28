@@ -6,13 +6,17 @@ The dashboard shows GPS fix status, satellites, signal strength, GPS time in UTC
 
 The original setup ran DietPi v10.9.3 with Debian 13 on ARM64, gpsd 3.25 and Chrony 4.6.1. The installer targets a fresh or equivalent DietPi installation with these packages. Use your own network addresses and passwords.
 
-## What's new in v1.2.0
+## What's new in v1.3.0
 
-- The installer generates a unique dashboard administrator password on first installation and displays it after setup succeeds.
-- Use **Unlock editing** on any device that can reach the dashboard. The dashboard no longer requires a particular client IP address.
-- The administrator can replace the password from the DietPi terminal. Reinstalling the package keeps the existing password.
+- **Clock measurements** shows the current system clock offset, the last Chrony offset, RMS offset, source uncertainty, clock drift correction and the last reference update.
+- The GPS receipt comparison and receiver's reported timestamp error are shown when available.
+- The satellite table adds PRN, azimuth, elevation and health when reported. The sky map shows HDOP, PDOP and TDOP when available.
 
-[Previous release notes and downloads](https://github.com/Blatancic/OrangePi-zero-3-and-GT-U7-GPS-module/releases/tag/v1.1.0)
+[Previous release notes](https://github.com/Blatancic/OrangePi-zero-3-and-GT-U7-GPS-module/releases/tag/v1.2.0)
+
+## Dashboard preview
+
+![Live GPS and NTP dashboard showing clock measurements and satellite details](dashboard.png)
 
 ## Hardware and network
 
@@ -185,6 +189,14 @@ To change or reset the dashboard password, run the following command in an inter
 ```bash
 sudo python3 /opt/gps-dashboard/admin_password.py
 ```
+
+### Read the clock and satellite measurements
+
+**System clock vs NTP** shows how far DietPi's system clock is ahead of or behind the NTP clock maintained by Chrony. **Last Chrony offset** is the estimate from the latest clock update, and **Typical offset (RMS)** summarises offsets over time. **Source uncertainty (root distance)** combines half the root delay with root dispersion. **Clock drift correction** shows the estimated frequency error in parts per million, with the estimated uncertainty. [Chrony tracking reference](https://chrony-project.org/doc/4.6/chronyc.html#tracking)
+
+**Server time − GPS at receipt** compares the GPS timestamp with the server clock when the dashboard receives the report from gpsd. A positive result means the server timestamp was ahead of the reported GPS timestamp. The comparison includes serial and processing delay. **GPS timestamp error (reported)** shows the receiver's estimate when gpsd supplies it. [GPSD report reference](https://gpsd.gitlab.io/gpsd/gpsd_json.html)
+
+The satellite table distinguishes satellites used in the current fix from other visible satellites. It shows PRN, signal strength, azimuth measured clockwise from true north, elevation above the horizon, and reported health. The sky map displays HDOP (horizontal), PDOP (position) and TDOP (time) when available. A dash means the receiver or Chrony did not provide a usable value. [GPSD satellite fields](https://gpsd.gitlab.io/gpsd/gpsd_json.html#_sky)
 
 ## 8. Measure the GPS offset morning and evening
 
