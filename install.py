@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import stat
 import subprocess
@@ -17,6 +18,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 import backup
+import admin_password
 
 CHRONY = Path("/etc/chrony/chrony.conf")
 GPSD = Path("/etc/default/gpsd")
@@ -91,13 +93,13 @@ def make_plan(args):
         DIETPI: replace_setting(DIETPI.read_text(), "CONFIG_NTP_MODE", "0"),
         backup.GPS_CONFIG: gps,
         backup.SOURCES: backup.render_sources(state),
-        ENV: (f"GPS_DEVICE={args.gps_device}\nEDITOR_IP={args.editor_ip}\n"
+        ENV: (f"GPS_DEVICE={args.gps_device}\n"
               f"EDITOR_ORIGIN=http://{args.server_ip}\nDASHBOARD_SERVER_IP={args.server_ip}\n"),
         UNIT_DIR / "gpsd.service.d/chrony.conf": (ROOT / "systemd/gpsd-chrony.conf").read_text(),
     }
     for name in UNITS:
         config[UNIT_DIR / name] = (ROOT / "systemd" / name).read_text()
-    for name in ("dashboard.py", "backup.py", "index.html"):
+    for name in ("dashboard.py", "backup.py", "index.html", "admin_password.py"):
         config[Path("/opt/gps-dashboard") / name] = (ROOT / "src" / name).read_text()
     config[Path("/opt/gps-ntp-measurement/measure.py")] = (ROOT / "src/measure.py").read_text()
     return config
@@ -118,8 +120,6 @@ def check_host(args):
     local_ips = {entry["local"] for interface in interfaces for entry in interface.get("addr_info", [])}
     if str(args.server_ip) not in local_ips:
         raise ValueError(f"Serveradressen {args.server_ip} er ikke tildelt denne enhed.")
-    if args.server_ip == args.editor_ip or args.editor_ip.is_loopback or args.editor_ip.is_multicast or args.editor_ip.is_unspecified:
-        raise ValueError("Brug IP-adressen på din egen administrationscomputer som --editor-ip.")
     listeners = run("ss", "-H", "-ltnp", "sport = :80", capture=True).stdout.splitlines()
     if listeners:
         pid = run("systemctl", "show", "-p", "MainPID", "--value", "gps-dashboard.service",
@@ -138,7 +138,8 @@ def write_file(path, content):
             stream.flush()
             if previous:
                 os.fchown(stream.fileno(), previous.st_uid, previous.st_gid)
-            os.fchmod(stream.fileno(), stat.S_IMODE(previous.st_mode) if previous else 0o644)
+            mode = stat.S_IMODE(previous.st_mode) if previous else 0o644
+            os.fchmod(stream.fileno(), 0o600 if path == admin_password.CONFIG else mode)
             os.fsync(stream.fileno())
             staged.replace(path)
         finally:
@@ -156,7 +157,8 @@ def verify_http():
         try:
             with client.open("http://127.0.0.1/api/backups", timeout=2) as response:
                 result = json.load(response)
-                if result.get("preferred") in ("gps", "reserve"):
+                if (result.get("preferred") in ("gps", "reserve")
+                        and result.get("password_required") is True and result.get("editable") is False):
                     return
         except (OSError, ValueError):
             pass
@@ -215,20 +217,34 @@ def install(plan):
 def main():
     parser = argparse.ArgumentParser(description="Installér GPS-NTP og dashboard på DietPi.")
     parser.add_argument("--server-ip", type=ipaddress.IPv4Address, required=True)
-    parser.add_argument("--editor-ip", type=ipaddress.IPv4Address, required=True)
+    parser.add_argument("--editor-ip", help=argparse.SUPPRESS)
     parser.add_argument("--gps-device", type=device_path, default="/dev/ttyACM0")
     parser.add_argument("--ntp-allow", action="append", type=ipaddress.ip_network, default=[],
                         metavar="NET", help="Tillad et bestemt subnet. Kan gentages. Standard: alle adresser.")
     args = parser.parse_args()
     try:
         check_host(args)
-        saved = install(make_plan(args))
+        password = None
+        with admin_password.admin_lock():
+            plan = make_plan(args)
+            if admin_password.CONFIG.exists():
+                config = admin_password.CONFIG.read_text(encoding="ascii")
+                if not admin_password.valid_config(config):
+                    raise ValueError("The existing dashboard password configuration is invalid.")
+            else:
+                password = secrets.token_urlsafe(18)
+                config = admin_password.password_config(password)
+            plan[admin_password.CONFIG] = config
+            saved = install(plan)
     except subprocess.CalledProcessError as error:
         sys.exit(error.stderr.strip() if error.stderr else str(error))
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         sys.exit(str(error))
     print(f"Dashboard: http://{args.server_ip}/")
     print(f"Konfiguration før installation: {saved}")
+    if password is not None:
+        print(f"Dashboard administrator password (save it now): {password}")
+    print("Change it later with: sudo python3 /opt/gps-dashboard/admin_password.py")
 
 
 if __name__ == "__main__":
