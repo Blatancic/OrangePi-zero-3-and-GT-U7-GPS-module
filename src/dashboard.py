@@ -16,10 +16,6 @@ from admin_password import LEGACY_KEY, VERIFIER_KEY, verify_password
 from backup import SOCKET, read_state
 
 
-def utc_now():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
 def host_local_time(instant):
     try:
         with Path("/etc/localtime").open("rb") as zone_file:
@@ -54,6 +50,7 @@ def satellite_view(report):
             "az": number(sat.get("az"), 0, 360),
             "el": number(sat.get("el"), -90, 90),
             "signal": number(sat.get("ss"), 0, 100),
+            "health": {1: "OK", 2: "Unhealthy"}.get(integer(sat.get("health"))),
             "used": sat.get("used") is True,
         })
     visible = integer(report.get("nSat"))
@@ -61,7 +58,42 @@ def satellite_view(report):
     return {
         "visible": len(satellites) if visible is None else visible,
         "used": sum(sat["used"] for sat in satellites) if used is None else used,
+        "dop": {key: number(report.get(key), 0.01, 999) for key in ("hdop", "pdop", "tdop")},
         "satellites": satellites,
+    }
+
+
+def gps_sample_delta(utc, received):
+    if not isinstance(utc, str):
+        return None
+    try:
+        timestamp = datetime.fromisoformat(utc)
+        return round((received - timestamp).total_seconds() * 1000, 3)
+    except (TypeError, ValueError):
+        return None
+
+
+def chrony_tracking(fields):
+    reference, source, raw_stratum, ref_time, correction, last, rms, frequency, _, skew, delay, dispersion, interval, leap = fields
+    stratum = int(raw_stratum)
+    synchronized = 1 <= stratum <= 15 and leap in ("Normal", "Insert second", "Delete second")
+    return {
+        "available": True,
+        "reference": reference.upper(),
+        "source": source,
+        "stratum": stratum,
+        "synchronized": synchronized,
+        "gps_active": synchronized and reference.upper() == "47505300",
+        "tracking": {
+            "reference_time": number(float(ref_time), 1, 4.1e9),
+            "system_offset_ms": number(-1000 * float(correction), -1e12, 1e12),
+            "last_offset_ms": number(1000 * float(last), -1e12, 1e12),
+            "rms_offset_ms": number(1000 * float(rms), 0, 1e12),
+            "frequency_ppm": number(float(frequency), -1e6, 1e6),
+            "skew_ppm": number(float(skew), 0, 1e6),
+            "root_distance_ms": number(1000 * (float(delay) / 2 + float(dispersion)), 0, 1e12),
+            "update_interval_s": number(float(interval), 0, 1e7),
+        } if synchronized else None,
     }
 
 
@@ -103,10 +135,14 @@ class Monitor:
         with self.lock:
             if kind == "TPV":
                 utc = report.get("time")
+                received = datetime.now(timezone.utc)
+                mode = integer(report.get("mode"))
                 self.tpv = (timestamp, {
-                    "mode": integer(report.get("mode")),
+                    "mode": mode,
                     "utc": utc if isinstance(utc, str) else None,
-                    "received": utc_now(),
+                    "received": received.isoformat(timespec="milliseconds"),
+                    "report_delta_ms": gps_sample_delta(utc, received) if mode in (2, 3) else None,
+                    "time_error_s": number(report.get("ept"), 0, 1e6) if mode in (2, 3) else None,
                 })
             elif kind == "SKY" and ("satellites" in report or "nSat" in report):
                 self.sky = (timestamp, satellite_view(report))
@@ -121,16 +157,7 @@ class Monitor:
                     ["/usr/bin/chronyc", "-n", "-c", "-h", "127.0.0.1", "tracking"],
                     timeout=3, text=True, stderr=subprocess.DEVNULL,
                 )
-                fields = next(csv.reader(output.splitlines()))
-                result = {
-                    "available": True,
-                    "reference": fields[0].upper(),
-                    "source": fields[1],
-                    "stratum": int(fields[2]),
-                    "synchronized": 1 <= int(fields[2]) <= 15 and fields[13] in
-                    ("Normal", "Insert second", "Delete second"),
-                }
-                result["gps_active"] = result["synchronized"] and result["reference"] == "47505300"
+                result = chrony_tracking(next(csv.reader(output.splitlines())))
             except (OSError, subprocess.SubprocessError, ValueError, IndexError, StopIteration):
                 pass
             with self.lock:
