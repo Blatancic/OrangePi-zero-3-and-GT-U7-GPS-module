@@ -1,10 +1,16 @@
-# GPS & NTP on Orange Pi Zero 3 with DietPi
+# GPS, NTP & PTP on Orange Pi Zero 3 with DietPi
 
 Set up a local NTP server on **DietPi** with a **GT‑U7 GPS receiver** connected over USB. The package includes the installer, dashboard source code and systemd units that start the services after a reboot.
 
 The dashboard shows GPS fix status, satellites, signal strength, GPS time in UTC and the server's local time. You can manage external NTP backup servers and choose which source Chrony should prefer. DietPi serves NTP to network devices on **UDP 123**. The dashboard uses **TCP 80**.
 
 The original setup ran DietPi v10.9.3 with Debian 13 on ARM64, gpsd 3.25 and Chrony 4.6.1. The installer targets a fresh or equivalent DietPi installation with these packages. Use your own network addresses and passwords.
+
+## What's new in v1.4.0
+
+This release adds an optional PTPv2 server that distributes the system time maintained by Chrony. **PTP is supported only through the Orange Pi's wired Ethernet port (`eth0`).** The default is UDP/IPv4 multicast with E2E and domain 0. Direct Layer 2 Ethernet transport is also available.
+
+Follow the [PTP installation and verification guide](PTP.md) once GPS/NTP is running. An existing installation can add PTP by following that guide. The PTP installer adds a separate service, configuration and status command.
 
 ## What's new in v1.3.0
 
@@ -258,6 +264,7 @@ Upload the contents of the extracted project folder to your repository. GitHub u
 | `README.md`, `Guide.html` | Installation guide in Markdown and HTML |
 | `install.py` | DietPi installation and validation |
 | `ntp-probe.py` | NTP client test from another device with Python 3 |
+| `PTP.md`, `ptp.py`, `gps-ptp.service` | Optional wired Ethernet PTPv2 setup and verification |
 | `src/` | Dashboard, NTP source management and GPS offset measurement |
 | `systemd/` | Services, local administration socket and timer |
 

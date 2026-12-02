@@ -1,0 +1,21 @@
+[Unit]
+Description=PTPv2 server using the DietPi system clock
+Wants=network-online.target
+After=network-online.target chrony.service
+
+[Service]
+Type=exec
+ExecStartPre=/usr/bin/chronyc waitsync 20 0 0 2
+ExecStart=/usr/sbin/ptp4l -f /etc/gps-ptp.conf -m -q
+TimeoutStartSec=50s
+Restart=on-failure
+RestartSec=10s
+RuntimeDirectory=gps-ptp
+RuntimeDirectoryMode=0700
+ProtectClock=yes
+ProtectSystem=full
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_NET_ADMIN
+
+[Install]
+WantedBy=multi-user.target
