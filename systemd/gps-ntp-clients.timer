@@ -3,8 +3,8 @@ Description=Refresh the GPS dashboard NTP clients
 
 [Timer]
 OnActiveSec=1s
-OnUnitInactiveSec=30s
-AccuracySec=2s
+OnUnitInactiveSec=5s
+AccuracySec=100ms
 
 [Install]
 WantedBy=timers.target

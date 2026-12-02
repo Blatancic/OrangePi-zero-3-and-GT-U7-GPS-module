@@ -16,7 +16,7 @@ The **Event log** records changes in GPS fix, active time source and wired Ether
 
 ## NTP and PTP clients
 
-- **NTP clients** lists the IP addresses of devices that sent NTP requests, the request and drop counts, and the most recent request. Chrony's local loopback requests are omitted. The panel refreshes every 30 seconds.
+- **NTP clients** lists the IP addresses of devices that sent NTP requests, the request and drop counts, and the most recent request. Chrony's local loopback requests are omitted. The panel refreshes about every five seconds.
 - **PTP clients** lists the source port ID, address, count and last request for PTPv2 Delay Requests observed on the configured Ethernet interface and domain. Layer 2 shows the source MAC address. UDP/IPv4 shows the source IPv4 address. The panel refreshes every five seconds.
 - The PTP list is available with the optional wired PTP service. Clients that only listen for multicast do not appear. Compare the Grandmaster ID on the client and the server to verify reception.
 

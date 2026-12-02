@@ -709,6 +709,7 @@ function describeHistory() {
     : "No synchronised measurements in this time range.");
 }
 
+const clientRefreshInterval = 5000;
 const clientRecency = new Intl.RelativeTimeFormat("en", {style:"short"});
 function lastRequest(seconds) {
   if (!Number.isFinite(seconds)) return "—";
@@ -741,7 +742,7 @@ async function refreshNtpClients() {
   } catch {
     value("ntp-clients-status", table.hidden ? "Client statistics unavailable" : "Showing the last available list");
   } finally {
-    setTimeout(refreshNtpClients, 30000);
+    setTimeout(refreshNtpClients, clientRefreshInterval);
   }
 }
 
@@ -768,7 +769,7 @@ async function refreshPtpClients() {
   } catch {
     value("ptp-clients-status", table.hidden ? "PTP client statistics unavailable" : "Showing the last available list");
   } finally {
-    setTimeout(refreshPtpClients, 5000);
+    setTimeout(refreshPtpClients, clientRefreshInterval);
   }
 }
 

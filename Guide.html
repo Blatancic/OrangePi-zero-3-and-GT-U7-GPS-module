@@ -43,7 +43,7 @@ code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.88em}
 <p>The dashboard keeps up to 24 hours of Chrony measurements and events across restarts. Clock offset and estimated uncertainty have separate scales, with views for 1, 6 or 24 hours. The event log tracks changes in GPS fix, time source and Ethernet link.</p>
 <p>For a receiver-specific USB timing correction, follow the <a href="README.md#calibrate-usb-gps-timing">GPS calibration instructions</a>.</p>
 <h2 id="time-clients">NTP and PTP clients</h2>
-<p><strong>NTP clients</strong> lists source IP addresses, request and drop counts, and the last request reported by Chrony.</p>
+<p><strong>NTP clients</strong> lists source IP addresses, request and drop counts, and the last request reported by Chrony. Both client panels refresh about every five seconds.</p>
 <p><strong>PTP clients</strong> lists the source port ID, source address and activity for Delay Requests observed on the configured wired PTP interface and domain. Clients that only listen for multicast do not appear. See the <a href="PTP.md#dashboard-status">PTP client test</a> for instructions on checking the Grandmaster ID.</p>
 <h2 id="what-s-new-in-v1-5-0">What&#x27;s new in v1.5.0</h2>
 <p>The dashboard shows PTPv2 link state, transport, domain, clock details and packet counters. The status timer runs with the optional PTP service. <strong>PTP requires wired Ethernet (<code>eth0</code>).</strong></p>
