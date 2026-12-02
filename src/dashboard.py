@@ -4,7 +4,9 @@ import json
 import math
 import os
 import socket
+import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -14,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from admin_password import LEGACY_KEY, VERIFIER_KEY, verify_password
 from backup import SOCKET, read_state
+from dashboard_history import DashboardHistory
 
 
 PTP_STATUS_FILE = Path("/run/gps-ptp-status/status.json")
@@ -112,8 +115,10 @@ def chrony_tracking(fields):
 
 
 class Monitor:
-    def __init__(self, gps_device):
+    def __init__(self, gps_device, history=None):
         self.gps_device = gps_device
+        self.history = history
+        self.history_error = False
         self.lock = threading.Lock()
         self.connected = False
         self.tpv = None
@@ -176,7 +181,31 @@ class Monitor:
                 pass
             with self.lock:
                 self.ntp = result
+            self.record_history(result)
             time.sleep(3)
+
+    def record_history(self, ntp):
+        if self.history is None:
+            return
+        with self.lock:
+            fresh = self.tpv and time.monotonic() - self.tpv[0] < 12
+            mode = self.tpv[1]["mode"] if fresh else None
+            gps = "Fix acquired" if mode in (2, 3) else "No fix"
+            if not self.connected:
+                gps = "Disconnected"
+        try:
+            carrier = Path("/sys/class/net/eth0/carrier").read_text().strip()
+        except OSError:
+            carrier = None
+        link = {"1": True, "0": False}.get(carrier)
+        try:
+            self.history.record(int(time.time()), gps, ntp, link)
+        except (OSError, sqlite3.Error) as error:
+            if not self.history_error:
+                print(f"Dashboard history unavailable: {error}", file=sys.stderr, flush=True)
+            self.history_error = True
+        else:
+            self.history_error = False
 
     def snapshot(self):
         now = time.monotonic()
@@ -211,6 +240,16 @@ class Dashboard(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api/status":
             self.send_json(self.server.monitor.snapshot())
+        elif self.path == "/api/history":
+            if self.server.monitor.history is None:
+                self.send_json({"error": "History is disabled."}, 503)
+                return
+            try:
+                history = self.server.monitor.history.read(int(time.time()))
+            except (OSError, sqlite3.Error):
+                self.send_json({"error": "Could not read dashboard history."}, 503)
+                return
+            self.send_json(history)
         elif self.path == "/api/backups":
             try:
                 state = read_state()
@@ -287,7 +326,9 @@ def main():
     parser.add_argument("--editor-ip", help=argparse.SUPPRESS)
     parser.add_argument("--editor-origin")
     args = parser.parse_args()
-    monitor = Monitor(args.gps_device)
+    state_dir = os.environ.get("STATE_DIRECTORY")
+    history = DashboardHistory(Path(state_dir) / "history.sqlite3") if state_dir else None
+    monitor = Monitor(args.gps_device, history)
     server = DualStackServer(("::", args.port), Dashboard)
     server.page = Path(__file__).with_name("index.html").read_bytes()
     server.monitor = monitor

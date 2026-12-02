@@ -73,6 +73,21 @@ def render_chrony_main(text):
     return "\n".join(result) + "\n"
 
 
+def existing_gps_offset(socket_path):
+    try:
+        config = backup.GPS_CONFIG.read_text()
+    except FileNotFoundError:
+        return ""
+    for line in config.splitlines():
+        fields = line.partition("#")[0].split()
+        if fields[:3] == ["refclock", "SOCK", socket_path] and "offset" in fields[3:]:
+            index = fields.index("offset", 3)
+            if index + 1 == len(fields):
+                raise ValueError("GPS-refclocket har en offset uden værdi.")
+            return f" offset {fields[index + 1]}"
+    return ""
+
+
 def make_plan(args):
     if backup.SOURCES.exists():
         state = backup.read_state()
@@ -83,8 +98,10 @@ def make_plan(args):
     else:
         state = {"servers": [backup.DEFAULT], "selected": backup.DEFAULT, "preferred": "gps"}
     prefer = " prefer" if state["preferred"] == "gps" else ""
-    gps = (f"refclock SOCK /run/chrony.clk.{Path(args.gps_device).name}.sock "
-           f"refid GPS poll 3 precision 1e-1 delay 0.6{prefer}\n")
+    gps_socket = f"/run/chrony.clk.{Path(args.gps_device).name}.sock"
+    offset = existing_gps_offset(gps_socket)
+    gps = (f"refclock SOCK {gps_socket} "
+           f"refid GPS poll 3 precision 1e-1 delay 0.6{offset}{prefer}\n")
     gps += "".join(f"allow {network}\n" for network in args.ntp_allow) if args.ntp_allow else "allow\n"
     gpsd = replace_setting(GPSD.read_text(), "DEVICES", f'"{args.gps_device}"')
     gpsd = replace_setting(gpsd, "GPSD_OPTIONS", '"-n"')
@@ -102,7 +119,7 @@ def make_plan(args):
         ROOT / "systemd/gps-ptp-dashboard.conf").read_text()
     for name in UNITS:
         config[UNIT_DIR / name] = (ROOT / "systemd" / name).read_text()
-    for name in ("dashboard.py", "backup.py", "index.html", "admin_password.py", "ptp-status.py"):
+    for name in ("dashboard.py", "backup.py", "index.html", "admin_password.py", "ptp-status.py", "dashboard_history.py"):
         config[Path("/opt/gps-dashboard") / name] = (ROOT / "src" / name).read_text()
     config[Path("/opt/gps-ntp-measurement/measure.py")] = (ROOT / "src/measure.py").read_text()
     return config

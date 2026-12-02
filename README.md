@@ -6,6 +6,14 @@ The dashboard shows GPS fix status, satellites, signal strength, GPS time in UTC
 
 The original setup ran DietPi v10.9.3 with Debian 13 on ARM64, gpsd 3.25 and Chrony 4.6.1. The installer targets a fresh or equivalent DietPi installation with these packages. Use your own network addresses and passwords.
 
+## Dashboard history
+
+The dashboard puts GPS, NTP, PTP and satellite status at the top. Use the theme button to switch between light and dark. The browser remembers your choice.
+
+The dashboard records one Chrony measurement per minute for the last 24 hours. **Clock history** shows the clock offset and estimated uncertainty on separate scales. Choose 1, 6 or 24 hours to inspect them. Gaps indicate missing or unsynchronised measurements. Dashed lines mark changes in time source.
+
+The **Event log** records changes in GPS fix, active time source and wired Ethernet link. The dashboard service saves history locally, including while the browser is closed, and keeps it across restarts.
+
 ## What's new in v1.5.0
 
 The dashboard now shows PTPv2 link and port state, transport, domain, clock details and packet counters. The installer adds a read-only status service that runs while PTP is enabled. GPS/NTP-only setups do not poll PTP. **PTP requires wired Ethernet (`eth0`).**
@@ -26,7 +34,9 @@ Follow the [PTP installation and verification guide](PTP.md) once GPS/NTP is run
 
 ## Dashboard preview
 
-![Live GPS and NTP dashboard showing clock measurements and satellite details](dashboard.png)
+![Dashboard in light mode with GPS, NTP and PTP status, separate clock history charts and an event log](dashboard-history.png)
+
+The preview uses example measurements and identifiers.
 
 ![PTPv2 dashboard waiting for the wired Ethernet link](dashboard-ptp.png)
 
@@ -262,6 +272,12 @@ tail -n 5 /var/lib/gps-ntp-measurement/history.jsonl
 - **NTP requests from another VLAN go unanswered.** Check routing and firewall access for UDP 123. On DietPi, run `chronyc accheck CLIENT_IP` with the actual client address. Run `ntp-probe.py` from the affected VLAN.
 - **Port 80 is already in use.** Run `ss -ltnp 'sport = :80'` to identify the process. The installer stops if another web service owns the port.
 - **You need higher precision than serial GPS can provide.** The original setup received serial GPS timestamps. The system exposed `/dev/pps0`, but it recorded no pulses on this USB connection. Verify that the system receives actual pulses before configuring PPS. [Chrony guidance on PPS and offset](https://chrony-project.org/faq.html)
+
+## Calibrate USB GPS timing
+
+The USB GPS messages can arrive with a repeatable delay. Compare the GPS source with several usable external NTP sources using `chronyc sources -v` and `chronyc sourcestats -v`. Use a consistent difference across fresh samples to choose an `offset` in seconds. Follow [Chrony's GPS guidance](https://chrony-project.org/faq) for the sign and comparison method.
+
+On Chrony versions that support it, `sudo chronyc offset GPS <seconds>` applies a live correction. Let the clock settle and compare it with the same external sources again. After verification, add `offset <seconds>` to the GPS `refclock` line in `/etc/chrony/conf.d/gps-lan.conf` and run `sudo chronyd -p` to validate the configuration. The installer preserves an existing offset when it keeps the same GPS socket. The correction is specific to the receiver and its connection. A usable [hardware PPS signal](https://www.gpsd.io/gpsd-time-service-howto.html) can provide more precise time.
 
 ## Files for GitHub
 

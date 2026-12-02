@@ -3,82 +3,277 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#111322">
+<meta name="theme-color" content="#ffffff">
 <title>GPS, NTP &amp; PTP dashboard</title>
+<script>
+const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+const themeKey = "ptp-dashboard-theme";
+let themePreference = "system";
+try {
+  const savedTheme = localStorage.getItem(themeKey);
+  if (savedTheme === "light" || savedTheme === "dark") themePreference = savedTheme;
+} catch {}
+function applyTheme() {
+  const dark = themePreference === "dark" || (themePreference === "system" && systemTheme.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#1c232a" : "#ffffff";
+}
+applyTheme();
+</script>
 <style>
-:root{color-scheme:dark;--bg:#10111d;--panel:#181a2b;--line:#303149;--text:#f5f4ff;--muted:#b0b1cb;--accent:#c3b5ff;--green:#b6f77a;--amber:#ffce8a}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 86% 0%,#211936 0%,var(--bg) 48%);color:var(--text);font:1rem/1.48 system-ui,sans-serif;min-height:100vh}
-main{max-width:1120px;margin:auto;padding:2.5rem clamp(1rem,4vw,3rem) 3rem}header{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding-bottom:1rem;border-bottom:1px solid var(--line)}
-.intro-status{margin-top:.65rem;color:var(--muted);font-size:.89rem}
-.intro{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem 2rem;padding:2.3rem 0 1.4rem}h1,h2,p{margin:0}h1{font-size:clamp(2.6rem,8vw,5.4rem);line-height:1;letter-spacing:-.07em;font-weight:740}h2{font-size:1.15rem;font-weight:680;letter-spacing:-.02em}.intro p{margin-top:.8rem;color:var(--muted)}
-.clocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem 1rem}.clock{padding:.55rem 0 .55rem .7rem;border-left:2px solid var(--accent)}.clock time{display:block;margin-top:.2rem;font-size:clamp(.92rem,1.9vw,1.55rem);line-height:1.25;letter-spacing:-.035em;font-weight:720}
-.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.85rem;margin-bottom:.85rem}.card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:1rem;padding:1.1rem 1.25rem;min-width:0}.card{min-height:7.25rem}
-.label{color:var(--muted);font-size:.89rem}.value{font-size:clamp(1.35rem,3.7vw,2.15rem);font-weight:720;line-height:1.16;margin:.35rem 0;letter-spacing:-.045em}.detail{color:var(--muted);font-size:.88rem;overflow-wrap:anywhere}
-.good{color:var(--green)}.warn{color:var(--amber)}.section{display:grid;grid-template-columns:1fr 1.1fr;gap:.85rem}.panel header{padding-bottom:.6rem}.legend{margin-top:.5rem;display:flex;justify-content:center;gap:1.1rem;color:var(--muted);font-size:.88rem}.key{display:inline-block;width:.56rem;height:.56rem;border-radius:50%;background:var(--accent);margin-right:.3rem}.key.used{background:var(--green)}
-.radar{display:block;width:min(100%,320px);aspect-ratio:1;margin:.6rem auto 0}canvas{display:block;width:100%;height:100%}
-table{border-collapse:collapse;width:100%;margin-top:.35rem;text-align:left;font-variant-numeric:tabular-nums}th,td{padding:.55rem .3rem;border-bottom:1px solid var(--line);font-size:.87rem}th{color:var(--muted);font-weight:540}td:last-child,th:last-child{text-align:right}tr:last-child td{border-bottom:0}.table-wrap{max-height:20rem;overflow:auto}.empty{color:var(--muted);padding-top:1rem}time{font-variant-numeric:tabular-nums}
-@media(max-width:720px){main{padding-top:1.2rem}.section{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.stats .card:last-child{grid-column:1/-1}.card,.panel{padding:.9rem}.intro{padding-top:1.7rem}}
-@media(max-width:350px){.stats{grid-template-columns:1fr}}
-.backups{margin-bottom:.85rem}.backups header{align-items:baseline;flex-wrap:wrap}.backup-list{list-style:none;margin:0;padding:0}.backup-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem 1rem;flex-wrap:wrap;padding:.7rem 0;border-bottom:1px solid var(--line)}.backup-row span{overflow-wrap:anywhere}.backup-actions,.add-server{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}.add-server{margin-top:.85rem}.add-server input{flex:1;min-width:10rem}.backups input,.backups button{font:inherit;font-size:.89rem;border:1px solid var(--line);border-radius:.45rem;padding:.4rem .65rem;color:var(--text);background:var(--bg)}.backups button{cursor:pointer}.backups button:disabled{opacity:.55;cursor:wait}.backups button.primary{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:650}.backup-feedback{margin-top:.55rem}.backups [hidden]{display:none}
-.source-choice{display:flex;justify-content:space-between;align-items:center;gap:.6rem 1rem;flex-wrap:wrap;padding:.65rem 0;border-bottom:1px solid var(--line)}.source-choice .detail{margin-top:.2rem}
-.timing{margin-bottom:.85rem}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.8rem 1rem;margin:.85rem 0}.metrics dt{color:var(--muted);font-size:.86rem}.metrics dd{margin:.18rem 0 0;font-variant-numeric:tabular-nums;font-weight:650}.satellite-table{min-width:26rem}.satellite-table td,.satellite-table th{white-space:nowrap}.geometry{margin-top:.6rem}
+:root {
+  color-scheme: light;
+  --bg: #f3f5f7;
+  --panel: #fff;
+  --subtle: #f8fafb;
+  --line: #dce2e7;
+  --text: #19242d;
+  --muted: #526371;
+  --accent: #205b77;
+  --accent-ink: #fff;
+  --green: #176345;
+  --amber: #83540b;
+  --uncertainty: #9c5c16;
+  --marker: #546a7c;
+  --axis: #8c9ca8;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #151a1f;
+  --panel: #1c232a;
+  --subtle: #202a32;
+  --line: #36434e;
+  --text: #eef2f5;
+  --muted: #acbbc7;
+  --accent: #8ec5df;
+  --accent-ink: #172a35;
+  --green: #8bd1ac;
+  --amber: #edbe79;
+  --uncertainty: #edbe79;
+  --marker: #a4b9c9;
+  --axis: #738592;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: clamp(1.9rem, 3.5vw, 2.75rem); font-weight: 690; letter-spacing: -.045em; line-height: 1.1; }
+h2 { font-size: 1.06rem; font-weight: 680; letter-spacing: -.015em; }
+time, .value, .metrics dd, table { font-variant-numeric: tabular-nums; }
+.topbar { background: var(--panel); border-bottom: 1px solid var(--line); }
+.topbar-inner, main { width: min(100% - 3rem, 76rem); margin-inline: auto; }
+.topbar-inner { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem 1.65rem; min-height: 4rem; padding: .65rem 0; }
+.brand { font-size: .94rem; font-weight: 700; white-space: nowrap; text-decoration: none; }
+nav { display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; }
+nav a { font-size: .875rem; color: var(--muted); text-decoration: none; }
+nav a:hover { color: var(--accent); text-decoration: underline; text-underline-offset: .3em; }
+.theme-toggle, .history-range { font: inherit; }
+.theme-toggle { margin-left: auto; cursor: pointer; font-size: .86rem; white-space: nowrap; }
+input, button { font: inherit; }
+.theme-toggle, .backups input, .backups button {
+  min-height: 2.1rem; padding: .3rem .6rem; border: 1px solid var(--line);
+  border-radius: .35rem; background: var(--panel); color: var(--text);
+}
+main { display: grid; gap: 1rem; padding-block: 1.8rem 3rem; }
+section[id] { scroll-margin-top: 1rem; }
+.intro { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .8rem 1.5rem; }
+.intro-status { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .9rem; color: var(--muted); font-size: .81rem; }
+.connection { display: inline-flex; gap: .35rem; align-items: center; }
+.connection::before { content: ""; width: .43rem; height: .43rem; border-radius: 50%; background: currentColor; }
+.clocks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: .8rem 0; }
+.clock { padding: .1rem 1.05rem; }
+.clock + .clock { border-left: 1px solid var(--line); }
+.clock time { display: block; margin-top: .12rem; font-size: clamp(.92rem, 2.1vw, 1.35rem); font-weight: 650; letter-spacing: -.025em; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8rem; }
+.card, .panel, .clocks { background: var(--panel); border: 1px solid var(--line); border-radius: .55rem; min-width: 0; }
+.card, .panel { padding: 1rem 1.1rem; }
+.label, .detail { color: var(--muted); font-size: .84rem; overflow-wrap: anywhere; }
+.value { font-size: clamp(1.18rem, 2.6vw, 1.55rem); line-height: 1.2; margin-block: .35rem; font-weight: 680; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.good { color: var(--green); }
+.warn { color: var(--amber); }
+.panel header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .25rem .8rem; padding-bottom: .65rem; border-bottom: 1px solid var(--line); }
+.section, .history-section, .details-section { display: grid; gap: 1rem; }
+.history-section { grid-template-columns: minmax(0, 1.95fr) minmax(0, 1fr); }
+.details-section, .section { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem 1.1rem; margin: .85rem 0; }
+.metrics dt { color: var(--muted); font-size: .81rem; }
+.metrics dd { margin: .12rem 0 0; font-size: .91rem; font-weight: 630; overflow-wrap: anywhere; }
+.history-controls { display: flex; gap: .2rem; }
+.history-range {
+  min-height: 2rem; border: 1px solid transparent; border-radius: .35rem;
+  padding: .2rem .55rem; background: transparent; color: var(--muted); cursor: pointer; font-size: .82rem;
+}
+.history-range:hover, .theme-toggle:hover { background: var(--subtle); }
+.history-range[aria-pressed="true"] { border-color: var(--line); background: var(--subtle); color: var(--text); font-weight: 650; }
+.history-metric { padding-top: .8rem; }
+.history-metric + .history-metric { margin-top: .65rem; border-top: 1px solid var(--line); }
+.history-metric-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .2rem .8rem; }
+.history-metric h3 { font-size: .92rem; font-weight: 650; }
+.history-reading { font-size: .82rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.offset-reading { color: var(--accent); }
+.uncertainty-reading { color: var(--uncertainty); }
+.history-chart { display: block; width: 100%; height: 8.5rem; margin: .25rem 0 0; }
+.legend { display: flex; flex-wrap: wrap; gap: .35rem 1rem; margin-block: .6rem; font-size: .8rem; color: var(--muted); }
+.history-events { list-style: none; padding: 0; margin: .45rem 0 0; max-height: 14rem; overflow: auto; }
+.history-events li { display: grid; gap: .1rem; padding: .45rem 0; border-top: 1px solid var(--line); font-size: .85rem; overflow-wrap: anywhere; }
+.history-events time { color: var(--muted); font-size: .78rem; }
+#events-status, #history-status { margin-top: .55rem; }
+.radar { display: block; width: min(100%, 290px); aspect-ratio: 1; margin: .55rem auto 0; }
+.radar canvas { display: block; width: 100%; height: 100%; }
+.legend { justify-content: center; }
+.key { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; background: var(--marker); margin-right: .32rem; }
+.key.used { background: var(--green); }
+.geometry { margin-top: .55rem; }
+.table-wrap { max-height: 22rem; overflow: auto; }
+table { border-collapse: collapse; width: 100%; text-align: left; }
+th, td { padding: .5rem .3rem; border-bottom: 1px solid var(--line); font-size: .82rem; white-space: nowrap; }
+th { position: sticky; top: 0; color: var(--muted); font-weight: 620; background: var(--panel); }
+td:last-child, th:last-child { text-align: right; }
+.empty { color: var(--muted); padding-top: .75rem; }
+.backup-list { list-style: none; margin: 0; padding: 0; }
+.backup-row, .source-choice { display: flex; align-items: center; justify-content: space-between; gap: .55rem 1rem; flex-wrap: wrap; padding: .65rem 0; border-bottom: 1px solid var(--line); }
+.backup-row span { overflow-wrap: anywhere; }
+.backup-actions, .add-server { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; }
+.add-server { margin-top: .85rem; }
+.add-server input { flex: 1; min-width: min(100%, 11rem); }
+.backups button { cursor: pointer; }
+.backups button:disabled { opacity: .6; cursor: wait; }
+.backups button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 650; }
+.backup-feedback { margin-top: .55rem; }
+@media (max-width: 850px) {
+  .history-section, .section { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 660px) {
+  .topbar-inner, main { width: calc(100% - 1.75rem); }
+  .topbar-inner { justify-content: space-between; gap: .55rem; }
+  nav { order: 1; flex-basis: 100%; gap: .3rem .9rem; }
+  main { padding-top: 1.25rem; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .details-section { grid-template-columns: minmax(0, 1fr); }
+  .card, .panel, .clock { padding-inline: .8rem; }
+}
 </style>
 </head>
 <body>
-<main>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#overview">Orange Pi Zero 3</a>
+    <nav aria-label="Dashboard">
+      <a href="#overview">Overview</a>
+      <a href="#history">History</a>
+      <a href="#satellite-data">Satellites</a>
+      <a href="#ntp-settings">NTP settings</a>
+    </nav>
+    <button class="theme-toggle" id="theme" type="button">Dark mode</button>
+  </div>
+</header>
+<main id="overview">
   <div class="intro">
-    <div>
-      <h1>GPS, NTP &amp; PTP</h1>
-      <p>Satellite reception and time status for the GT‑U7.</p>
-      <div class="intro-status">
-        <div id="stream" role="status">Connecting…</div>
-        <div>Last updated <time id="updated">—</time></div>
-      </div>
+    <h1>GPS, NTP &amp; PTP</h1>
+    <div class="intro-status">
+      <span class="connection" id="stream" role="status">Connecting…</span>
+      <span>Last updated <time id="updated">—</time></span>
     </div>
-    <div class="clocks">
-      <div class="clock">
-        <div class="label">GPS time (UTC)</div>
-        <time id="utc">—</time>
-      </div>
-      <div class="clock">
-        <div class="label">Server local time <span id="server-zone"></span></div>
-        <time id="server-local-time">—</time>
-      </div>
+  </div>
+  <div class="clocks" aria-label="Current time">
+    <div class="clock">
+      <div class="label">GPS time (UTC)</div>
+      <time id="utc">—</time>
+    </div>
+    <div class="clock">
+      <div class="label">Server local time <span id="server-zone"></span></div>
+      <time id="server-local-time">—</time>
     </div>
   </div>
   <section class="stats" aria-label="Status">
     <div class="card"><div class="label">GPS reception</div><div class="value" id="fix">—</div><div class="detail" id="gps-detail">Waiting for data</div></div>
+    <div class="card"><div class="label">NTP time source</div><div class="value" id="ntp">—</div><div class="detail" id="ntp-detail">Waiting for Chrony</div></div>
+    <div class="card"><div class="label">PTPv2</div><div class="value" id="ptp-summary">—</div><div class="detail" id="ptp-summary-detail">Waiting for data</div></div>
     <div class="card"><div class="label">Satellites in use</div><div class="value" id="used">—</div><div class="detail" id="visible">Waiting for satellite data</div></div>
-    <div class="card"><div class="label">Active NTP time source</div><div class="value" id="ntp">—</div><div class="detail" id="ntp-detail">Waiting for Chrony</div></div>
   </section>
-  <section class="panel timing" aria-labelledby="timing-title">
-    <header><h2 id="timing-title">Clock measurements</h2><span class="label" id="tracking-state">Waiting for Chrony</span></header>
-    <dl class="metrics">
-      <div><dt>System clock vs NTP</dt><dd id="system-offset">—</dd></div>
-      <div><dt>Last Chrony offset</dt><dd id="last-offset">—</dd></div>
-      <div><dt>Typical offset (RMS)</dt><dd id="rms-offset">—</dd></div>
-      <div><dt>Source uncertainty (root distance)</dt><dd id="root-distance">—</dd></div>
-      <div><dt>Clock drift correction</dt><dd id="frequency">—</dd></div>
-      <div><dt>Last reference update (UTC)</dt><dd><time id="reference-time">—</time></dd></div>
-      <div><dt>Server time − GPS at receipt</dt><dd id="gps-delta">—</dd></div>
-      <div><dt>GPS timestamp error (reported)</dt><dd id="gps-error">—</dd></div>
-    </dl>
-    <p class="detail">The system offset shows how far DietPi is ahead of or behind Chrony’s NTP clock. The GPS receipt comparison includes serial and processing delay.</p>
+  <section class="history-section" id="history" aria-label="Time history">
+    <section class="panel" aria-labelledby="history-title">
+      <header>
+        <h2 id="history-title">Clock history</h2>
+        <div class="history-controls" id="history-range" role="group" aria-label="Time range">
+          <button type="button" class="history-range" data-hours="1" aria-pressed="true" aria-label="Last hour">1h</button>
+          <button type="button" class="history-range" data-hours="6" aria-pressed="false" aria-label="Last 6 hours">6h</button>
+          <button type="button" class="history-range" data-hours="24" aria-pressed="false" aria-label="Last 24 hours">24h</button>
+        </div>
+      </header>
+      <section class="history-metric" aria-labelledby="history-offset-title">
+        <div class="history-metric-head">
+          <h3 id="history-offset-title">Clock offset</h3>
+          <span class="history-reading offset-reading" id="history-offset-latest">—</span>
+        </div>
+        <p class="detail">How far the server clock is from Chrony’s time estimate. Above zero is ahead, below zero is behind.</p>
+        <canvas id="history-offset-chart" class="history-chart" hidden role="img"
+                aria-label="Clock offset in milliseconds over time"></canvas>
+      </section>
+      <section class="history-metric" aria-labelledby="history-uncertainty-title">
+        <div class="history-metric-head">
+          <h3 id="history-uncertainty-title">Estimated uncertainty</h3>
+          <span class="history-reading uncertainty-reading" id="history-uncertainty-latest">—</span>
+        </div>
+        <p class="detail">How uncertain Chrony’s time estimate is. Lower values indicate more confidence.</p>
+        <canvas id="history-uncertainty-chart" class="history-chart" hidden role="img"
+                aria-label="Estimated time uncertainty in milliseconds over time"></canvas>
+      </section>
+      <p class="detail" id="history-status" role="status">Loading clock history…</p>
+    </section>
+    <section class="panel" aria-labelledby="events-title">
+      <header><h2 id="events-title">Event log · Last 24 hours</h2></header>
+      <p class="detail" id="events-status" role="status">Loading events…</p>
+      <ul class="history-events" id="history-events" aria-label="Recent GPS, time source and Ethernet events"></ul>
+    </section>
   </section>
-  <section class="panel timing" aria-labelledby="ptp-title">
-    <header><h2 id="ptp-title">PTPv2</h2><span class="label" id="ptp-state" role="status">Waiting for PTP status</span></header>
-    <dl class="metrics">
-      <div><dt>Wired port</dt><dd id="ptp-link">—</dd></div>
-      <div><dt>Transport and domain</dt><dd id="ptp-profile">—</dd></div>
-      <div><dt>System clock reference</dt><dd id="ptp-reference">—</dd></div>
-      <div><dt>Timestamping</dt><dd id="ptp-timestamping">—</dd></div>
-      <div><dt>Grandmaster ID</dt><dd class="detail" id="ptp-grandmaster">—</dd></div>
-      <div><dt>Sync / Announce sent</dt><dd id="ptp-traffic">—</dd></div>
-      <div><dt>Delay requests received</dt><dd id="ptp-requests">—</dd></div>
-    </dl>
-    <p class="detail">PTP uses wired Ethernet only. Packet counts cover the current PTP service run.</p>
+  <section class="details-section" aria-label="Time measurements and PTP">
+    <section class="panel timing" aria-labelledby="timing-title">
+      <header><h2 id="timing-title">Clock measurements</h2><span class="label" id="tracking-state">Waiting for Chrony</span></header>
+      <dl class="metrics">
+        <div><dt>System clock vs NTP</dt><dd id="system-offset">—</dd></div>
+        <div><dt>Last Chrony offset</dt><dd id="last-offset">—</dd></div>
+        <div><dt>Typical offset (RMS)</dt><dd id="rms-offset">—</dd></div>
+        <div><dt>Source uncertainty (root distance)</dt><dd id="root-distance">—</dd></div>
+        <div><dt>Clock drift correction</dt><dd id="frequency">—</dd></div>
+        <div><dt>Last reference update (UTC)</dt><dd><time id="reference-time">—</time></dd></div>
+        <div><dt>Server time − GPS at receipt</dt><dd id="gps-delta">—</dd></div>
+        <div><dt>GPS timestamp error (reported)</dt><dd id="gps-error">—</dd></div>
+      </dl>
+      <p class="detail">The system offset shows how far DietPi is ahead of or behind Chrony’s NTP clock. The GPS receipt comparison includes serial and processing delay.</p>
+    </section>
+    <section class="panel timing" aria-labelledby="ptp-title">
+      <header><h2 id="ptp-title">PTPv2</h2><span class="label" id="ptp-state" role="status">Waiting for PTP status</span></header>
+      <dl class="metrics">
+        <div><dt>Wired port</dt><dd id="ptp-link">—</dd></div>
+        <div><dt>Transport and domain</dt><dd id="ptp-profile">—</dd></div>
+        <div><dt>System clock reference</dt><dd id="ptp-reference">—</dd></div>
+        <div><dt>Timestamping</dt><dd id="ptp-timestamping">—</dd></div>
+        <div><dt>Grandmaster ID</dt><dd class="detail" id="ptp-grandmaster">—</dd></div>
+        <div><dt>Sync / Announce sent</dt><dd id="ptp-traffic">—</dd></div>
+        <div><dt>Delay requests received</dt><dd id="ptp-requests">—</dd></div>
+      </dl>
+      <p class="detail">PTP uses wired Ethernet. Packet counters reset when the service restarts.</p>
+    </section>
   </section>
-  <section class="panel backups" aria-labelledby="backup-title">
+  <section class="section" id="satellite-data" aria-label="Satellite data">
+    <article class="panel">
+      <header><h2>Sky map</h2></header>
+      <div class="radar"><canvas id="sky" width="640" height="640" role="img" aria-label="Satellite positions. The same satellites are listed in the table."></canvas></div>
+      <div class="legend"><span><i class="key used"></i>In use</span><span><i class="key"></i>Other visible satellites</span></div>
+      <p class="detail geometry" id="geometry">Satellite geometry unavailable</p>
+    </article>
+    <article class="panel">
+      <header><h2>Satellites</h2></header>
+      <div class="table-wrap">
+        <p id="empty" class="empty">Waiting for satellite data.</p>
+        <table id="table" class="satellite-table" hidden><thead><tr><th scope="col">Satellite</th><th scope="col">PRN</th><th scope="col">Signal</th><th scope="col">Azimuth</th><th scope="col">Elevation</th><th scope="col">Health</th><th scope="col">Status</th></tr></thead><tbody id="satellites"></tbody></table>
+      </div>
+    </article>
+  </section>
+  <section class="panel backups" id="ntp-settings" aria-labelledby="backup-title">
     <header><h2 id="backup-title">NTP backup</h2><span class="label" id="backup-selected">Loading settings…</span></header>
     <div class="source-choice">
       <div><h3 id="source-choice-label" class="label" style="margin:0">Preferred time source</h3><p class="detail" id="source-preference">—</p></div>
@@ -100,24 +295,10 @@ table{border-collapse:collapse;width:100%;margin-top:.35rem;text-align:left;font
     </form>
     <p id="backup-feedback" class="detail backup-feedback" role="status"></p>
   </section>
-  <section class="section" aria-label="Satellite data">
-    <article class="panel">
-      <header><h2>Sky map</h2></header>
-      <div class="radar"><canvas id="sky" width="640" height="640" role="img" aria-label="Satellite positions. The same satellites are listed in the table."></canvas></div>
-      <div class="legend"><span><i class="key used"></i>In use</span><span><i class="key"></i>Other visible satellites</span></div>
-      <p class="detail geometry" id="geometry">Satellite geometry unavailable</p>
-    </article>
-    <article class="panel">
-      <header><h2>Satellites</h2></header>
-      <div class="table-wrap">
-        <p id="empty" class="empty">Waiting for satellite data.</p>
-        <table id="table" class="satellite-table" hidden><thead><tr><th scope="col">Satellite</th><th scope="col">PRN</th><th scope="col">Signal</th><th scope="col">Azimuth</th><th scope="col">Elevation</th><th scope="col">Health</th><th scope="col">Status</th></tr></thead><tbody id="satellites"></tbody></table>
-      </div>
-    </article>
-  </section>
 </main>
 <script>
 const element = id => document.getElementById(id);
+const themeColor = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const dateTimeFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric",
   hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
@@ -241,11 +422,13 @@ async function changeBackup(action, server) {
     document.querySelectorAll(".backups button").forEach(button => { button.disabled = false; });
   }
 }
+let lastSatellites = [];
 function draw(sats) {
+  lastSatellites = sats;
   const ctx = element("sky").getContext("2d");
   const center = 320, radius = 250;
   ctx.clearRect(0, 0, 640, 640);
-  ctx.strokeStyle = "#393953";
+  ctx.strokeStyle = themeColor("--axis");
   ctx.lineWidth = 2;
   [1, 2/3, 1/3].forEach(fraction => {
     ctx.beginPath();
@@ -256,20 +439,23 @@ function draw(sats) {
   ctx.moveTo(center - radius, center); ctx.lineTo(center + radius, center);
   ctx.moveTo(center, center - radius); ctx.lineTo(center, center + radius);
   ctx.stroke();
-  ctx.fillStyle = "#b0b1cb";
+  ctx.fillStyle = themeColor("--muted");
   ctx.font = "24px system-ui";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   [["N",320,43],["E",597,320],["S",320,597],["W",43,320]].forEach(([text,x,y]) => ctx.fillText(text,x,y));
+  const marker = themeColor("--marker");
+  const tracked = themeColor("--green");
+  const ink = themeColor("--accent-ink");
   for (const sat of sats) {
     if (sat.az === null || sat.el === null || sat.el < 0) continue;
     const angle = sat.az * Math.PI / 180;
     const distance = radius * (90 - sat.el) / 90;
     const x = center + Math.sin(angle) * distance;
     const y = center - Math.cos(angle) * distance;
-    ctx.fillStyle = sat.used ? "#b6f77a" : "#c3b5ff";
+    ctx.fillStyle = sat.used ? tracked : marker;
     ctx.beginPath(); ctx.arc(x,y,17,0,2*Math.PI); ctx.fill();
-    ctx.fillStyle = "#141525"; ctx.font = "bold 17px system-ui";
+    ctx.fillStyle = ink; ctx.font = "bold 17px system-ui";
     ctx.fillText(String(sat.svid || sat.prn),x,y);
   }
 }
@@ -316,6 +502,9 @@ function renderPtp(ptp, ntp) {
   if (badge.textContent !== state) badge.textContent = state;
   badge.classList.toggle("good", grandmaster);
   badge.classList.toggle("warn", !grandmaster);
+  const summary = grandmaster ? "Grandmaster" : ptp?.link === false ? "No link" : ptp?.available ? "Check status" : "Unavailable";
+  value("ptp-summary", summary, grandmaster ? "good" : "warn");
+  value("ptp-summary-detail", state);
   const link = ptp?.link === true ? "Link up" : ptp?.link === false ? "No link" : "Link unknown";
   const transport = ptp?.transport === "L2" ? "Layer 2" : ptp?.transport === "UDPv4" ? "UDP/IPv4" : ptp?.transport;
   const profile = [transport, ptp?.delay, Number.isInteger(ptp?.domain) ? "Domain " + ptp.domain : null];
@@ -366,6 +555,150 @@ function render(data) {
     showTime("updated", new Date(data.updated), data.server_utc_offset_seconds * 1000, timeFormat);
   }
 }
+const historyTime = new Intl.DateTimeFormat(undefined, {hour:"2-digit", minute:"2-digit"});
+const eventTime = new Intl.DateTimeFormat(undefined, {dateStyle:"short", timeStyle:"medium"});
+const eventLabels = {gps:"GPS", source:"Time source", ethernet:"Ethernet"};
+const historySeries = [
+  {field:"offset_ms", id:"offset", color:"--accent", zero:true},
+  {field:"uncertainty_ms", id:"uncertainty", color:"--uncertainty", zero:false}
+];
+let historyHours = 1;
+let lastHistory;
+
+function drawHistoryPlot(series, samples, start, end, events) {
+  const values = samples.map(sample => sample[series.field]).filter(Number.isFinite);
+  const canvas = element("history-" + series.id + "-chart");
+  canvas.hidden = values.length === 0;
+  if (!values.length) return;
+
+  const {width, height} = canvas.getBoundingClientRect();
+  if (width < 85 || height < 55) return;
+  const density = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(width * density);
+  canvas.height = Math.round(height * density);
+  const context = canvas.getContext("2d");
+  context.setTransform(density, 0, 0, density, 0, 0);
+  context.font = "11px system-ui";
+
+  const minimum = series.zero ? Math.min(0, ...values) : Math.min(...values);
+  const maximum = series.zero ? Math.max(0, ...values) : Math.max(...values);
+  const padding = Math.max(.001, (maximum - minimum) * .12);
+  const lower = series.zero ? minimum - padding : Math.max(0, minimum - padding);
+  const upper = maximum + padding;
+  const left = 64, right = width - 10, top = 12, bottom = height - 23;
+  const x = time => left + (time - start) / (end - start) * (right - left);
+  const y = ms => bottom - (ms - lower) / (upper - lower) * (bottom - top);
+  const axis = themeColor("--axis");
+  const grid = themeColor("--line");
+  const ink = themeColor("--muted");
+  const color = themeColor(series.color);
+  const precision = Math.max(0, Math.min(4, Math.ceil(-Math.log10((upper - lower) / 2)) + 1));
+  const axisNumber = new Intl.NumberFormat(undefined, {maximumFractionDigits:precision});
+  const axisTicks = series.zero ? [lower, 0, upper] : [lower, (lower + upper) / 2, upper];
+  function line(x1, y1, x2, y2) {
+    context.beginPath();
+    context.moveTo(x1, y1);
+    context.lineTo(x2, y2);
+    context.stroke();
+  }
+
+  context.fillStyle = ink;
+  for (const mark of axisTicks) {
+    const row = y(mark);
+    context.strokeStyle = mark === 0 ? axis : grid;
+    line(left, row, right, row);
+    if (mark !== 0 || (row - top > 14 && bottom - row > 14)) {
+      context.fillText(axisNumber.format(mark) + " ms", 0, row + 4, left - 5);
+    }
+  }
+  const timeSteps = width < 365 ? 2 : 4;
+  for (let step = 0; step <= timeSteps; step++) {
+    const timestamp = start + (end - start) * step / timeSteps;
+    context.textAlign = step === 0 ? "left" : step === timeSteps ? "right" : "center";
+    context.fillText(historyTime.format(timestamp * 1000), x(timestamp), bottom + 17);
+  }
+
+  context.save();
+  context.beginPath();
+  context.rect(left - 2, top - 2, right - left + 4, bottom - top + 4);
+  context.clip();
+  context.strokeStyle = axis;
+  context.setLineDash([4, 4]);
+  for (const event of events) {
+    if (event.kind === "source" && event.timestamp >= start && event.timestamp <= end) {
+      const column = x(event.timestamp);
+      line(column, top, column, bottom);
+    }
+  }
+  context.setLineDash([]);
+  context.strokeStyle = context.fillStyle = color;
+  context.lineWidth = 1.65;
+  let previous = null;
+  for (const sample of samples) {
+    const reading = sample[series.field];
+    if (!Number.isFinite(reading)) {
+      previous = null;
+      continue;
+    }
+    const column = x(sample.minute), row = y(reading);
+    if (previous && sample.minute - previous.minute === 60) {
+      line(x(previous.minute), y(previous[series.field]), column, row);
+    }
+    context.fillRect(column - 1, row - 1, 2, 2);
+    previous = sample;
+  }
+  context.restore();
+}
+
+function redrawHistory() {
+  if (!lastHistory) return;
+  const {samples, end, events} = lastHistory;
+  const start = end - historyHours * 3600;
+  const windowSamples = samples.filter(sample => sample.minute >= start && sample.minute <= end);
+  for (const series of historySeries) drawHistoryPlot(series, windowSamples, start, end, events);
+}
+
+function describeHistory() {
+  const latest = lastHistory.samples.at(-1);
+  value("history-offset-latest", Number.isFinite(latest?.offset_ms) ? "Latest " + metric(latest.offset_ms, "ms", 3, true) : "—");
+  value("history-uncertainty-latest", Number.isFinite(latest?.uncertainty_ms) ? "Latest " + metric(latest.uncertainty_ms, "ms", 1) : "—");
+  const start = lastHistory.end - historyHours * 3600;
+  const available = lastHistory.samples.some(sample => sample.minute >= start &&
+    (Number.isFinite(sample.offset_ms) || Number.isFinite(sample.uncertainty_ms)));
+  value("history-status", available
+    ? "One sample per minute. Gaps mean no measurement. Dashed lines mark time source changes. Times are local to your browser."
+    : "No synchronised measurements in this time range.");
+}
+
+async function refreshHistory() {
+  try {
+    const response = await fetch("/api/history", {cache:"no-store", signal:AbortSignal.timeout(4000)});
+    if (!response.ok) throw new Error(response.status);
+    const {samples, end, events} = await response.json();
+    lastHistory = {samples, end, events};
+    redrawHistory();
+    describeHistory();
+    const entries = events.map(event => {
+      const row = document.createElement("li");
+      const time = document.createElement("time");
+      time.dateTime = new Date(event.timestamp * 1000).toISOString();
+      time.textContent = eventTime.format(event.timestamp * 1000);
+      const text = document.createElement("span");
+      text.textContent = eventLabels[event.kind] + " · " + event.previous + " → " + event.current;
+      row.append(time, text);
+      return row;
+    });
+    element("history-events").replaceChildren(...entries);
+    value("events-status", !events.length ? "No recorded changes yet."
+      : events.length === 1 ? "1 recorded change." : "Showing " + events.length + " most recent changes.");
+  } catch {
+    value("history-status", "Could not refresh clock history.");
+    value("events-status", "Could not refresh the event log.");
+  } finally {
+    setTimeout(refreshHistory, 30000);
+  }
+}
+
 async function refresh() {
   try {
     const sent = performance.now();
@@ -383,14 +716,54 @@ async function refresh() {
       drawClock();
     }
     render(data);
-    value("stream", "Live · updates every 3 seconds");
+    value("stream", "Live");
+    element("stream").classList.add("good");
+    element("stream").classList.remove("warn");
   } catch {
     renderPtp(null, null);
-    value("stream", "Connection lost · data may be stale");
+    value("stream", "Connection lost");
+    element("stream").classList.add("warn");
+    element("stream").classList.remove("good");
   } finally {
     setTimeout(refresh, 3000);
   }
 }
+const themeButton = element("theme");
+function updateThemeButton() {
+  const dark = document.documentElement.dataset.theme === "dark";
+  themeButton.textContent = dark ? "Light mode" : "Dark mode";
+}
+function refreshTheme() {
+  applyTheme();
+  updateThemeButton();
+  draw(lastSatellites);
+  redrawHistory();
+}
+updateThemeButton();
+themeButton.addEventListener("click", () => {
+  themePreference = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  try {
+    localStorage.setItem(themeKey, themePreference);
+  } catch {}
+  refreshTheme();
+});
+systemTheme.addEventListener("change", () => {
+  if (themePreference === "system") refreshTheme();
+});
+
+const rangeButtons = element("history-range").querySelectorAll("button");
+for (const button of rangeButtons) {
+  button.addEventListener("click", () => {
+    historyHours = Number(button.dataset.hours);
+    for (const choice of rangeButtons) choice.setAttribute("aria-pressed", String(choice === button));
+    if (lastHistory) {
+      redrawHistory();
+      describeHistory();
+    }
+  });
+}
+const historyResize = new ResizeObserver(redrawHistory);
+for (const series of historySeries) historyResize.observe(element("history-" + series.id + "-chart"));
 draw([]);
 element("admin-form").addEventListener("submit", async event => {
   event.preventDefault();
@@ -418,6 +791,7 @@ loadBackups();
 setInterval(loadBackups, 30000);
 setInterval(drawClock, 250);
 refresh();
+refreshHistory();
 </script>
 </body>
 </html>
