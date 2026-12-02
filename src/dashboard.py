@@ -16,6 +16,20 @@ from admin_password import LEGACY_KEY, VERIFIER_KEY, verify_password
 from backup import SOCKET, read_state
 
 
+PTP_STATUS_FILE = Path("/run/gps-ptp-status/status.json")
+
+
+def read_ptp_status(now):
+    try:
+        status = json.loads(PTP_STATUS_FILE.read_text(encoding="utf-8"))
+        sampled = status.pop("sampled_monotonic")
+        if 0 <= now - sampled <= 20:
+            return status
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    return {"available": False}
+
+
 def host_local_time(instant):
     try:
         with Path("/etc/localtime").open("rb") as zone_file:
@@ -166,6 +180,7 @@ class Monitor:
 
     def snapshot(self):
         now = time.monotonic()
+        ptp = read_ptp_status(now)
         instant = datetime.now(timezone.utc)
         local = host_local_time(instant)
         with self.lock:
@@ -174,6 +189,7 @@ class Monitor:
             return {
                 "gps": {"connected": self.connected, "fix": tpv, "sky": sky},
                 "ntp": self.ntp or {"available": False},
+                "ptp": ptp,
                 "updated": instant.isoformat(timespec="seconds"),
                 "server_time_ms": int(instant.timestamp() * 1000),
                 "server_utc_offset_seconds": int(local.utcoffset().total_seconds()),

@@ -6,6 +6,10 @@ The dashboard shows GPS fix status, satellites, signal strength, GPS time in UTC
 
 The original setup ran DietPi v10.9.3 with Debian 13 on ARM64, gpsd 3.25 and Chrony 4.6.1. The installer targets a fresh or equivalent DietPi installation with these packages. Use your own network addresses and passwords.
 
+## What's new in v1.5.0
+
+The dashboard now shows PTPv2 link and port state, transport, domain, clock details and packet counters. The installer adds a read-only status service that runs while PTP is enabled. GPS/NTP-only setups do not poll PTP. **PTP requires wired Ethernet (`eth0`).**
+
 ## What's new in v1.4.0
 
 This release adds an optional PTPv2 server that distributes the system time maintained by Chrony. **PTP is supported only through the Orange Pi's wired Ethernet port (`eth0`).** The default is UDP/IPv4 multicast with E2E and domain 0. Direct Layer 2 Ethernet transport is also available.
@@ -23,6 +27,10 @@ Follow the [PTP installation and verification guide](PTP.md) once GPS/NTP is run
 ## Dashboard preview
 
 ![Live GPS and NTP dashboard showing clock measurements and satellite details](dashboard.png)
+
+![PTPv2 dashboard waiting for the wired Ethernet link](dashboard-ptp.png)
+
+The PTP panel shows a Layer 2 setup waiting for Ethernet carrier. The Grandmaster ID is masked in this preview.
 
 ## Hardware and network
 

@@ -1,0 +1,17 @@
+[Unit]
+Description=Export read-only PTP telemetry for the GPS dashboard
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/gps-dashboard/ptp-status.py
+TimeoutStartSec=10
+RuntimeDirectory=gps-ptp-status
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX

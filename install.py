@@ -30,6 +30,7 @@ GROUP = "gps-ntp-admin"
 UNITS = (
     "gps-dashboard.service", "gps-ntp-backup.socket", "gps-ntp-backup@.service",
     "gps-ntp-measurement.service", "gps-ntp-measurement.timer",
+    "gps-ptp-status.service", "gps-ptp-status.timer",
 )
 ENABLE = (
     "chrony.service", "gpsd.socket", "gpsd.service",
@@ -97,9 +98,11 @@ def make_plan(args):
               f"EDITOR_ORIGIN=http://{args.server_ip}\nDASHBOARD_SERVER_IP={args.server_ip}\n"),
         UNIT_DIR / "gpsd.service.d/chrony.conf": (ROOT / "systemd/gpsd-chrony.conf").read_text(),
     }
+    config[UNIT_DIR / "gps-ptp.service.d/dashboard.conf"] = (
+        ROOT / "systemd/gps-ptp-dashboard.conf").read_text()
     for name in UNITS:
         config[UNIT_DIR / name] = (ROOT / "systemd" / name).read_text()
-    for name in ("dashboard.py", "backup.py", "index.html", "admin_password.py"):
+    for name in ("dashboard.py", "backup.py", "index.html", "admin_password.py", "ptp-status.py"):
         config[Path("/opt/gps-dashboard") / name] = (ROOT / "src" / name).read_text()
     config[Path("/opt/gps-ntp-measurement/measure.py")] = (ROOT / "src/measure.py").read_text()
     return config
@@ -178,8 +181,9 @@ def install(plan):
             shutil.copy2(path, destination)
             originals[path] = destination
     was_enabled = {unit: is_enabled(unit) for unit in ENABLE}
+    status_timer = "gps-ptp-status.timer"
     was_active = {unit: run("systemctl", "is-active", "--quiet", unit, check=False).returncode == 0
-                  for unit in ENABLE}
+                  for unit in (*ENABLE, status_timer)}
     try:
         grp.getgrnam(GROUP)
     except KeyError:
@@ -195,7 +199,11 @@ def install(plan):
         run("systemctl", "restart", *RESTART)
         verify_http()
         run("systemctl", "start", "gps-ntp-measurement.timer")
+        if run("systemctl", "is-active", "--quiet", "gps-ptp.service", check=False).returncode == 0:
+            run("systemctl", "start", status_timer)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        if not was_active[status_timer]:
+            run("systemctl", "stop", status_timer, capture=True, check=False)
         for unit in reversed(ENABLE):
             if not was_enabled[unit]:
                 run("systemctl", "disable", unit, capture=True, check=False)

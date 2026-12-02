@@ -31,6 +31,10 @@ The installer creates `/etc/gps-ptp.conf` and `/etc/systemd/system/gps-ptp.servi
 
 LinuxPTP uses the arbitrary timescale in software timestamping mode, which carries the system's UTC-based time in this setup. Check that the client accepts this timescale and the default IEEE 1588 profile. [LinuxPTP ptp4l manual](https://manpages.debian.org/trixie/linuxptp/ptp4l.8.en.html)
 
+## Dashboard status
+
+Install or update the dashboard with `install.py`. When `gps-ptp.service` is active, its status timer refreshes the PTP panel about every five seconds. The panel reports Ethernet carrier, transport, domain, clock properties and packet counters where available. To diagnose a missing panel, check `systemctl status gps-ptp-status.timer` and `journalctl -u gps-ptp-status.service`.
+
 ## Verify from a wired Linux client
 
 Install LinuxPTP on the client and replace `enp1s0` with its Ethernet interface. The following test receives PTP without adjusting the client clock.

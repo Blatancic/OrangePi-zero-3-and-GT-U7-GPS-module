@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#111322">
-<title>GPS &amp; NTP dashboard</title>
+<title>GPS, NTP &amp; PTP dashboard</title>
 <style>
 :root{color-scheme:dark;--bg:#10111d;--panel:#181a2b;--line:#303149;--text:#f5f4ff;--muted:#b0b1cb;--accent:#c3b5ff;--green:#b6f77a;--amber:#ffce8a}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 86% 0%,#211936 0%,var(--bg) 48%);color:var(--text);font:1rem/1.48 system-ui,sans-serif;min-height:100vh}
@@ -28,7 +28,7 @@ table{border-collapse:collapse;width:100%;margin-top:.35rem;text-align:left;font
 <main>
   <div class="intro">
     <div>
-      <h1>GPS &amp; NTP</h1>
+      <h1>GPS, NTP &amp; PTP</h1>
       <p>Satellite reception and time status for the GT‑U7.</p>
       <div class="intro-status">
         <div id="stream" role="status">Connecting…</div>
@@ -64,6 +64,19 @@ table{border-collapse:collapse;width:100%;margin-top:.35rem;text-align:left;font
       <div><dt>GPS timestamp error (reported)</dt><dd id="gps-error">—</dd></div>
     </dl>
     <p class="detail">The system offset shows how far DietPi is ahead of or behind Chrony’s NTP clock. The GPS receipt comparison includes serial and processing delay.</p>
+  </section>
+  <section class="panel timing" aria-labelledby="ptp-title">
+    <header><h2 id="ptp-title">PTPv2</h2><span class="label" id="ptp-state" role="status">Waiting for PTP status</span></header>
+    <dl class="metrics">
+      <div><dt>Wired port</dt><dd id="ptp-link">—</dd></div>
+      <div><dt>Transport and domain</dt><dd id="ptp-profile">—</dd></div>
+      <div><dt>System clock reference</dt><dd id="ptp-reference">—</dd></div>
+      <div><dt>Timestamping</dt><dd id="ptp-timestamping">—</dd></div>
+      <div><dt>Grandmaster ID</dt><dd class="detail" id="ptp-grandmaster">—</dd></div>
+      <div><dt>Sync / Announce sent</dt><dd id="ptp-traffic">—</dd></div>
+      <div><dt>Delay requests received</dt><dd id="ptp-requests">—</dd></div>
+    </dl>
+    <p class="detail">PTP uses wired Ethernet only. Packet counts cover the current PTP service run.</p>
   </section>
   <section class="panel backups" aria-labelledby="backup-title">
     <header><h2 id="backup-title">NTP backup</h2><span class="label" id="backup-selected">Loading settings…</span></header>
@@ -286,8 +299,37 @@ function renderTiming(ntp, fix) {
   value("gps-delta", metric(fix?.report_delta_ms, "ms", 1, true));
   value("gps-error", metric(Number.isFinite(fix?.time_error_s) ? fix.time_error_s * 1000 : null, "ms"));
 }
+function renderPtp(ptp, ntp) {
+  const grandmaster = ptp?.service === "active" && ptp.link === true
+    && ["MASTER", "SERVER"].includes(ptp.port_state);
+  let state = "PTP status unavailable";
+  if (ptp?.available) {
+    if (ptp.service === "failed") state = "PTP service failed";
+    else if (ptp.service === "activating") state = "PTP service starting";
+    else if (ptp.service === "inactive" || ptp.service === "deactivating") state = "PTP service stopped";
+    else if (ptp.service === "active" && ptp.link === false) state = "Waiting for Ethernet link";
+    else if (ptp.service === "active" && ptp.link === true && ptp.port_state) {
+      state = grandmaster ? "Grandmaster active" : "PTP port · " + ptp.port_state;
+    }
+  }
+  const badge = element("ptp-state");
+  if (badge.textContent !== state) badge.textContent = state;
+  badge.classList.toggle("good", grandmaster);
+  badge.classList.toggle("warn", !grandmaster);
+  const link = ptp?.link === true ? "Link up" : ptp?.link === false ? "No link" : "Link unknown";
+  const transport = ptp?.transport === "L2" ? "Layer 2" : ptp?.transport === "UDPv4" ? "UDP/IPv4" : ptp?.transport;
+  const profile = [transport, ptp?.delay, Number.isInteger(ptp?.domain) ? "Domain " + ptp.domain : null];
+  const counts = [ptp?.sync_sent, ptp?.announce_sent];
+  value("ptp-link", ptp?.interface ? ptp.interface + " · " + link : "—");
+  value("ptp-profile", profile.filter(Boolean).join(" · ") || "—");
+  value("ptp-reference", ntp?.gps_active ? "GPS via Chrony" : ntp?.synchronized ? "External NTP via Chrony" : "—");
+  value("ptp-timestamping", ptp?.timestamping === "software" ? "Software" : ptp?.timestamping ?? "—");
+  value("ptp-grandmaster", ptp?.grandmaster ?? "—");
+  value("ptp-traffic", counts.every(Number.isFinite) ? counts.map(count => count.toLocaleString()).join(" / ") : "—");
+  value("ptp-requests", Number.isFinite(ptp?.delay_requests) ? ptp.delay_requests.toLocaleString() : "—");
+}
 function render(data) {
-  const {gps, ntp} = data;
+  const {gps, ntp, ptp} = data;
   const fix = gps.fix;
   const mode = fix?.mode;
   const sky = gps.sky;
@@ -300,6 +342,7 @@ function render(data) {
   value("ntp-detail", ntp.synchronized ? "Stratum " + ntp.stratum + (ntp.gps_active || !ntp.source ? "" : " · " + ntp.source) : "Chrony · UDP 123");
   showTime("utc", new Date(fix?.utc ?? NaN));
   renderTiming(ntp, fix);
+  renderPtp(ptp, ntp);
   const geometry = ["hdop", "pdop", "tdop"].filter(key => Number.isFinite(sky?.dop?.[key]))
     .map(key => key.toUpperCase() + " " + sky.dop[key].toFixed(2));
   value("geometry", geometry.length ? geometry.join(" · ") : "Satellite geometry unavailable");
@@ -342,6 +385,7 @@ async function refresh() {
     render(data);
     value("stream", "Live · updates every 3 seconds");
   } catch {
+    renderPtp(null, null);
     value("stream", "Connection lost · data may be stale");
   } finally {
     setTimeout(refresh, 3000);

@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh the GPS dashboard PTP status
+ConditionPathExists=/etc/gps-ptp.conf
+PartOf=gps-ptp.service
+
+[Timer]
+OnActiveSec=1s
+OnUnitActiveSec=5s
+AccuracySec=1s
