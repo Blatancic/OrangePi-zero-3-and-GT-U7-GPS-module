@@ -1,0 +1,26 @@
+[Unit]
+Description=Observe PTP delay requests for the GPS dashboard
+ConditionPathExists=/etc/gps-ptp.conf
+After=gps-ptp.service
+PartOf=gps-ptp.service
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 /opt/gps-dashboard/ptp-clients.py
+DynamicUser=yes
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+RuntimeDirectory=gps-ptp-clients
+RuntimeDirectoryMode=0755
+NoNewPrivileges=yes
+ProtectClock=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_PACKET
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=gps-ptp.service

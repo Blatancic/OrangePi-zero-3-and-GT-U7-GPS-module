@@ -119,7 +119,8 @@ section[id] { scroll-margin-top: 1rem; }
 .history-events { list-style: none; padding: 0; margin: .45rem 0 0; max-height: 14rem; overflow: auto; }
 .history-events li { display: grid; gap: .1rem; padding: .45rem 0; border-top: 1px solid var(--line); font-size: .85rem; overflow-wrap: anywhere; }
 .history-events time { color: var(--muted); font-size: .78rem; }
-#events-status, #history-status { margin-top: .55rem; }
+#events-status, #history-status, .client-note { margin-top: .55rem; }
+.client-table th:not(:first-child), .client-table td:not(:first-child) { text-align: right; }
 .radar { display: block; width: min(100%, 290px); aspect-ratio: 1; margin: .55rem auto 0; }
 .radar canvas { display: block; width: 100%; height: 100%; }
 .legend { justify-content: center; }
@@ -163,6 +164,8 @@ td:last-child, th:last-child { text-align: right; }
     <nav aria-label="Dashboard">
       <a href="#overview">Overview</a>
       <a href="#history">History</a>
+      <a href="#ntp-clients">NTP clients</a>
+      <a href="#ptp-clients">PTP clients</a>
       <a href="#satellite-data">Satellites</a>
       <a href="#ntp-settings">NTP settings</a>
     </nav>
@@ -228,6 +231,42 @@ td:last-child, th:last-child { text-align: right; }
       <p class="detail" id="events-status" role="status">Loading events…</p>
       <ul class="history-events" id="history-events" aria-label="Recent GPS, time source and Ethernet events"></ul>
     </section>
+  </section>
+  <section class="panel" id="ntp-clients" aria-labelledby="ntp-clients-title">
+    <header>
+      <h2 id="ntp-clients-title">NTP clients</h2>
+      <span class="label" id="ntp-clients-status" role="status">Loading clients…</span>
+    </header>
+    <div class="table-wrap">
+      <table id="ntp-clients-table" class="client-table" hidden>
+        <thead><tr>
+          <th scope="col">IP address</th>
+          <th scope="col">Requests</th>
+          <th scope="col">Dropped</th>
+          <th scope="col">Last request</th>
+        </tr></thead>
+        <tbody id="ntp-clients-rows"></tbody>
+      </table>
+    </div>
+    <p class="detail client-note">Chrony records devices that sent NTP requests. Local requests from this server are omitted.</p>
+  </section>
+  <section class="panel" id="ptp-clients" aria-labelledby="ptp-clients-title">
+    <header>
+      <h2 id="ptp-clients-title">PTP clients</h2>
+      <span class="label" id="ptp-clients-status" role="status">Loading clients…</span>
+    </header>
+    <div class="table-wrap">
+      <table id="ptp-clients-table" class="client-table" hidden>
+        <thead><tr>
+          <th scope="col">PTP port ID</th>
+          <th scope="col">Source address</th>
+          <th scope="col">Delay requests</th>
+          <th scope="col">Last request</th>
+        </tr></thead>
+        <tbody id="ptp-clients-rows"></tbody>
+      </table>
+    </div>
+    <p class="detail client-note">Devices seen sending Delay Requests on the configured Ethernet port and PTP domain. Clients that only listen do not appear.</p>
   </section>
   <section class="details-section" aria-label="Time measurements and PTP">
     <section class="panel timing" aria-labelledby="timing-title">
@@ -670,6 +709,69 @@ function describeHistory() {
     : "No synchronised measurements in this time range.");
 }
 
+const clientRecency = new Intl.RelativeTimeFormat("en", {style:"short"});
+function lastRequest(seconds) {
+  if (!Number.isFinite(seconds)) return "—";
+  if (seconds < 5) return "Just now";
+  for (const [unit, length] of [["day", 86400], ["hour", 3600], ["minute", 60]]) {
+    if (seconds >= length) return clientRecency.format(-Math.floor(seconds / length), unit);
+  }
+  return clientRecency.format(-seconds, "second");
+}
+
+async function refreshNtpClients() {
+  const table = element("ntp-clients-table");
+  try {
+    const response = await fetch("/api/ntp-clients", {cache:"no-store", signal:AbortSignal.timeout(4000)});
+    if (!response.ok) throw new Error(response.status);
+    const {clients, sample_age_seconds:sampleAge} = await response.json();
+    const rows = clients.map(client => {
+      const row = document.createElement("tr");
+      const age = client.last_seconds === null ? null : client.last_seconds + sampleAge;
+      for (const item of [client.address, client.requests.toLocaleString(),
+          client.dropped.toLocaleString(), lastRequest(age)]) {
+        row.insertCell().textContent = item;
+      }
+      return row;
+    });
+    element("ntp-clients-rows").replaceChildren(...rows);
+    table.hidden = rows.length === 0;
+    value("ntp-clients-status", rows.length === 0 ? "No external clients recorded" :
+      rows.length === 1 ? "1 client" : rows.length + " clients");
+  } catch {
+    value("ntp-clients-status", table.hidden ? "Client statistics unavailable" : "Showing the last available list");
+  } finally {
+    setTimeout(refreshNtpClients, 30000);
+  }
+}
+
+async function refreshPtpClients() {
+  const table = element("ptp-clients-table");
+  try {
+    const response = await fetch("/api/ptp-clients", {cache:"no-store", signal:AbortSignal.timeout(4000)});
+    if (!response.ok) throw new Error(response.status);
+    const {state, clients, sample_age_seconds:sampleAge} = await response.json();
+    const rows = clients.map(client => {
+      const row = document.createElement("tr");
+      for (const item of [client.port_id, client.address ?? "—",
+          client.requests.toLocaleString(), lastRequest(client.last_seconds + sampleAge)]) {
+        row.insertCell().textContent = item;
+      }
+      return row;
+    });
+    element("ptp-clients-rows").replaceChildren(...rows);
+    table.hidden = rows.length === 0;
+    const count = rows.length === 1 ? "1 client" : rows.length + " clients";
+    value("ptp-clients-status", state === "no-link" ? "Waiting for Ethernet link" :
+      state === "unavailable" ? "PTP client statistics unavailable" :
+      rows.length ? count : "Listening for Delay Requests");
+  } catch {
+    value("ptp-clients-status", table.hidden ? "PTP client statistics unavailable" : "Showing the last available list");
+  } finally {
+    setTimeout(refreshPtpClients, 5000);
+  }
+}
+
 async function refreshHistory() {
   try {
     const response = await fetch("/api/history", {cache:"no-store", signal:AbortSignal.timeout(4000)});
@@ -792,6 +894,8 @@ setInterval(loadBackups, 30000);
 setInterval(drawClock, 250);
 refresh();
 refreshHistory();
+refreshNtpClients();
+refreshPtpClients();
 </script>
 </body>
 </html>

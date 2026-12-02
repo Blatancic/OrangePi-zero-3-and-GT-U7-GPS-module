@@ -4,13 +4,13 @@
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 import time
 
+from ptp_settings import CONFIG, read_settings
 
-CONFIG = Path("/etc/gps-ptp.conf")
+
 SYS_NET = Path("/sys/class/net")
 RUNTIME = Path("/run/gps-ptp-status")
 MANAGEMENT_SOCKET = Path("/run/gps-ptp/read-only")
@@ -21,20 +21,6 @@ def command(*args):
         return subprocess.check_output(args, timeout=3, text=True, stderr=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return ""
-
-
-def read_settings(config):
-    options = {}
-    interface = None
-    for raw in config.splitlines():
-        line = raw.partition("#")[0].strip()
-        port = re.fullmatch(r"\[([a-zA-Z0-9][a-zA-Z0-9_.-]{0,14})\]", line)
-        if port and port[1] != "global":
-            interface = port[1]
-        fields = line.split()
-        if len(fields) == 2:
-            options[fields[0]] = fields[1]
-    return interface, options
 
 
 def read_fields(output):

@@ -30,11 +30,13 @@ GROUP = "gps-ntp-admin"
 UNITS = (
     "gps-dashboard.service", "gps-ntp-backup.socket", "gps-ntp-backup@.service",
     "gps-ntp-measurement.service", "gps-ntp-measurement.timer",
-    "gps-ptp-status.service", "gps-ptp-status.timer",
+    "gps-ptp-status.service", "gps-ptp-status.timer", "gps-ptp-clients.service",
+    "gps-ntp-clients.service", "gps-ntp-clients.timer",
 )
 ENABLE = (
     "chrony.service", "gpsd.socket", "gpsd.service",
     "gps-ntp-backup.socket", "gps-dashboard.service", "gps-ntp-measurement.timer",
+    "gps-ntp-clients.timer",
 )
 RESTART = ("chrony.service", "gpsd.service", "gps-dashboard.service")
 
@@ -119,7 +121,8 @@ def make_plan(args):
         ROOT / "systemd/gps-ptp-dashboard.conf").read_text()
     for name in UNITS:
         config[UNIT_DIR / name] = (ROOT / "systemd" / name).read_text()
-    for name in ("dashboard.py", "backup.py", "index.html", "admin_password.py", "ptp-status.py", "dashboard_history.py"):
+    for name in ("dashboard.py", "backup.py", "index.html", "admin_password.py", "ptp-status.py", "dashboard_history.py", "ntp-clients.py",
+                 "ptp-clients.py", "ptp_settings.py"):
         config[Path("/opt/gps-dashboard") / name] = (ROOT / "src" / name).read_text()
     config[Path("/opt/gps-ntp-measurement/measure.py")] = (ROOT / "src/measure.py").read_text()
     return config
@@ -198,9 +201,9 @@ def install(plan):
             shutil.copy2(path, destination)
             originals[path] = destination
     was_enabled = {unit: is_enabled(unit) for unit in ENABLE}
-    status_timer = "gps-ptp-status.timer"
+    ptp_units = ("gps-ptp-status.timer", "gps-ptp-clients.service")
     was_active = {unit: run("systemctl", "is-active", "--quiet", unit, check=False).returncode == 0
-                  for unit in (*ENABLE, status_timer)}
+                  for unit in (*ENABLE, *ptp_units)}
     try:
         grp.getgrnam(GROUP)
     except KeyError:
@@ -215,12 +218,13 @@ def install(plan):
         run("systemctl", "start", "gps-ntp-backup.socket")
         run("systemctl", "restart", *RESTART)
         verify_http()
-        run("systemctl", "start", "gps-ntp-measurement.timer")
+        run("systemctl", "start", "gps-ntp-measurement.timer", "gps-ntp-clients.timer")
         if run("systemctl", "is-active", "--quiet", "gps-ptp.service", check=False).returncode == 0:
-            run("systemctl", "start", status_timer)
+            run("systemctl", "start", *ptp_units)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-        if not was_active[status_timer]:
-            run("systemctl", "stop", status_timer, capture=True, check=False)
+        for unit in ptp_units:
+            if not was_active[unit]:
+                run("systemctl", "stop", unit, capture=True, check=False)
         for unit in reversed(ENABLE):
             if not was_enabled[unit]:
                 run("systemctl", "disable", unit, capture=True, check=False)

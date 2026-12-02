@@ -14,6 +14,14 @@ The dashboard records one Chrony measurement per minute for the last 24 hours. *
 
 The **Event log** records changes in GPS fix, active time source and wired Ethernet link. The dashboard service saves history locally, including while the browser is closed, and keeps it across restarts.
 
+## NTP and PTP clients
+
+- **NTP clients** lists the IP addresses of devices that sent NTP requests, the request and drop counts, and the most recent request. Chrony's local loopback requests are omitted. The panel refreshes every 30 seconds.
+- **PTP clients** lists the source port ID, address, count and last request for PTPv2 Delay Requests observed on the configured Ethernet interface and domain. Layer 2 shows the source MAC address. UDP/IPv4 shows the source IPv4 address. The panel refreshes every five seconds.
+- The PTP list is available with the optional wired PTP service. Clients that only listen for multicast do not appear. Compare the Grandmaster ID on the client and the server to verify reception.
+
+Install or update on DietPi with `install.py`. Check the NTP timer with `systemctl status gps-ntp-clients.timer` and the optional PTP observer with `systemctl status gps-ptp-clients.service`. See [the PTP guide](PTP.md#dashboard-status) for an Ethernet client test.
+
 ## What's new in v1.5.0
 
 The dashboard now shows PTPv2 link and port state, transport, domain, clock details and packet counters. The installer adds a read-only status service that runs while PTP is enabled. GPS/NTP-only setups do not poll PTP. **PTP requires wired Ethernet (`eth0`).**

@@ -35,6 +35,10 @@ LinuxPTP uses the arbitrary timescale in software timestamping mode, which carri
 
 Install or update the dashboard with `install.py`. When `gps-ptp.service` is active, its status timer refreshes the PTP panel about every five seconds. The panel reports Ethernet carrier, transport, domain, clock properties and packet counters where available. To diagnose a missing panel, check `systemctl status gps-ptp-status.timer` and `journalctl -u gps-ptp-status.service`.
 
+The **PTP clients** panel records PTPv2 Delay Requests observed on the configured Ethernet interface and domain. Its source address is the MAC address in Layer 2 mode or the IPv4 address in UDP mode. Counts cover the current observer run. The list retains clients seen in the last 24 hours, up to 256 devices. Devices that only listen for multicast do not appear. A listed request confirms traffic at the server interface. Verify the Grandmaster ID on the client to confirm which source it sees.
+
+When the Ethernet link is down, the panel shows **Waiting for Ethernet link**. To diagnose the observer, run `systemctl status gps-ptp-clients.service` and `journalctl -u gps-ptp-clients.service`. The PTP status timer and observer run alongside the optional PTP service.
+
 ## Verify from a wired Linux client
 
 Install LinuxPTP on the client and replace `enp1s0` with its Ethernet interface. The following test receives PTP without adjusting the client clock.

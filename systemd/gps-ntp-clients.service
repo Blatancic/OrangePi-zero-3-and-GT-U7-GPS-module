@@ -1,0 +1,20 @@
+[Unit]
+Description=Read Chrony's NTP clients for the GPS dashboard
+After=chrony.service
+
+[Service]
+Type=oneshot
+User=_chrony
+ExecStart=/usr/bin/python3 /opt/gps-dashboard/ntp-clients.py
+TimeoutStartSec=8
+RuntimeDirectory=gps-ntp-clients
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/chrony
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX

@@ -20,6 +20,8 @@ from dashboard_history import DashboardHistory
 
 
 PTP_STATUS_FILE = Path("/run/gps-ptp-status/status.json")
+NTP_CLIENTS_FILE = Path("/run/gps-ntp-clients/status.json")
+PTP_CLIENTS_FILE = Path("/run/gps-ptp-clients/status.json")
 
 
 def read_ptp_status(now):
@@ -31,6 +33,17 @@ def read_ptp_status(now):
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         pass
     return {"available": False}
+
+
+def read_client_report(path, now, freshness):
+    try:
+        snapshot = json.loads(path.read_text(encoding="utf-8"))
+        age = now - snapshot["sampled_monotonic"]
+        if 0 <= age <= freshness and isinstance(snapshot["clients"], list):
+            return {"clients": snapshot["clients"], "sample_age_seconds": int(age)}
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return None
 
 
 def host_local_time(instant):
@@ -240,6 +253,23 @@ class Dashboard(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api/status":
             self.send_json(self.server.monitor.snapshot())
+        elif self.path == "/api/ptp-clients":
+            now = time.monotonic()
+            ptp = read_ptp_status(now)
+            report = read_client_report(PTP_CLIENTS_FILE, now, 20)
+            if ptp.get("link") is False:
+                state = "no-link"
+            elif not ptp.get("available") or ptp.get("service") != "active":
+                state = "unavailable"
+            else:
+                state = "listening" if report else "unavailable"
+            self.send_json({"state": state, **(report or {"clients": [], "sample_age_seconds": 0})})
+        elif self.path == "/api/ntp-clients":
+            clients = read_client_report(NTP_CLIENTS_FILE, time.monotonic(), 95)
+            if clients is None:
+                self.send_json({"error": "NTP client statistics are unavailable."}, 503)
+                return
+            self.send_json(clients)
         elif self.path == "/api/history":
             if self.server.monitor.history is None:
                 self.send_json({"error": "History is disabled."}, 503)
